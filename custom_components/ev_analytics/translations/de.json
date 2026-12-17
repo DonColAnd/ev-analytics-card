@@ -2,71 +2,71 @@
   "config": {
     "step": {
       "user": {
-        "title": "1 von 3 · Fahrzeug",
-        "description": "Wähle die drei vorhandenen Fahrzeugsensoren. Die Integration benötigt keinen Fahrzeug-Login und ändert dein Polling nicht.",
+        "title": "1 of 3 · Vehicle",
+        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login or change your polling.",
         "data": {
-          "name": "Fahrzeugname",
-          "odometer": "Kilometerzähler",
-          "soc": "Akkustand",
-          "ignition": "Fahrzeug an / fahrbereit"
+          "name": "Vehicle name",
+          "odometer": "Odometer",
+          "soc": "Battery state of charge",
+          "ignition": "Vehicle on / ready to drive"
         },
         "data_description": {
-          "odometer": "Gesamtkilometerstand, nicht der Tageskilometerzähler. In km oder mi.",
-          "soc": "0 bis 100 Prozent, nicht 0 bis 1.",
-          "ignition": "An, wenn das Auto eingeschaltet oder fahrbereit ist."
+          "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
+          "soc": "0–100 percent, not 0–1.",
+          "ignition": "On when this vehicle is running or ready to drive."
         }
       },
       "reconfigure": {
-        "title": "1 von 3 · Fahrzeug",
-        "description": "Wähle die drei vorhandenen Fahrzeugsensoren. Die Integration benötigt keinen Fahrzeug-Login und ändert dein Polling nicht.",
+        "title": "1 of 3 · Vehicle",
+        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login or change your polling.",
         "data": {
-          "name": "Fahrzeugname",
-          "odometer": "Kilometerzähler",
-          "soc": "Akkustand",
-          "ignition": "Fahrzeug an / fahrbereit"
+          "name": "Vehicle name",
+          "odometer": "Odometer",
+          "soc": "Battery state of charge",
+          "ignition": "Vehicle on / ready to drive"
         },
         "data_description": {
-          "odometer": "Gesamtkilometerstand, nicht der Tageskilometerzähler. In km oder mi.",
-          "soc": "0 bis 100 Prozent, nicht 0 bis 1.",
-          "ignition": "An, wenn das Auto eingeschaltet oder fahrbereit ist."
+          "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
+          "soc": "0–100 percent, not 0–1.",
+          "ignition": "On when this vehicle is running or ready to drive."
         }
       },
       "optional": {
-        "title": "2 von 3 · Optionale Signale",
-        "description": "Du kannst alles leer lassen. Ein Anstieg des Akkustands erkennt weiterhin eine Ladung unterwegs.",
+        "title": "2 of 3 · Optional signals",
+        "description": "Skip this step if you only have the three basic entities. A battery percentage increase still detects charging away from home.",
         "data": {
-          "charging": "Fahrzeug lädt",
-          "phone": "Handy mit diesem Auto verbunden",
-          "plug": "Ladekabel am Fahrzeug",
-          "factory_range": "Reichweite laut Fahrzeug",
-          "evcc_charging": "EVCC lädt",
-          "evcc_connected": "EVCC-Kabel verbunden",
-          "evcc_vehicle": "In EVCC gewähltes Fahrzeug",
-          "evcc_vehicle_value": "Exakter EVCC-Statuswert für dieses Fahrzeug"
+          "charging": "Vehicle charging",
+          "phone": "Phone connected to this car",
+          "plug": "Vehicle cable plugged in",
+          "factory_range": "Vehicle-reported range",
+          "evcc_charging": "EVCC charging",
+          "evcc_connected": "EVCC cable connected",
+          "evcc_vehicle": "EVCC selected vehicle",
+          "evcc_vehicle_value": "Exact EVCC state for this EV"
         },
         "data_description": {
-          "phone": "Nur ein fahrzeugspezifisches Signal wählen, das nicht für andere Autos auslöst.",
-          "evcc_vehicle_value": "Übernimm den tatsächlichen Statuswert aus den Entwicklerwerkzeugen, nicht die angezeigte Beschriftung."
+          "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
+          "evcc_vehicle_value": "Copy the actual state from Home Assistant's developer tools, not the dashboard label."
         }
       },
       "calibration": {
-        "title": "3 von 3 · Reichweitenschätzung",
-        "description": "Die Vorgaben entsprechen dem bisherigen BYD-Setup. Bis zur ersten plausiblen Messung bleibt der Startwert aktiv.",
+        "title": "3 of 3 · Range calibration",
+        "description": "Defaults reproduce the current BYD setup. The starting estimate is used until a plausible driving sample is available.",
         "data": {
-          "capacity": "Nutzbare Akkukapazität",
-          "fallback": "Startwert bei 100 %"
+          "capacity": "Usable battery capacity",
+          "fallback": "Starting range at 100%"
         }
       }
     },
     "error": {
-      "required": "Gib einen Wert für dieses Feld ein.",
-      "different_entities": "Wähle einen separaten Sensor für den Akkustand.",
-      "duplicate": "Dieser Kilometerzähler ist bereits eingerichtet.",
-      "evcc_vehicle_pair": "Hinterlege EVCC-Fahrzeugentität und Statuswert zusammen oder lass beide leer.",
-      "evcc_car_identity": "Ergänze den Fahrzeug-Ladestatus oder die EVCC-Fahrzeugzuordnung, damit ein anderes Auto den Zähler nicht zurücksetzt."
+      "required": "Enter a value for this field.",
+      "different_entities": "Choose a separate sensor for the battery level.",
+      "duplicate": "This odometer is already configured.",
+      "evcc_vehicle_pair": "Provide both the EVCC vehicle entity and its exact state for this car, or leave both blank.",
+      "evcc_car_identity": "Add the vehicle charging signal or EVCC vehicle mapping so another car cannot reset your range."
     },
     "abort": {
-      "reconfigure_successful": "Fahrzeugzuordnung aktualisiert."
+      "reconfigure_successful": "Vehicle setup updated."
     }
   },
   "entity": {
