@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EV Analytics demo</title>
+<style>body{font:16px system-ui;margin:0;padding:24px;color:#202124;background:#eff1f5}main{max-width:760px;margin:auto}section{display:grid;gap:14px}ha-card{display:block;border:1px solid #d7d9de;border-radius:16px}</style>
+<main><h1>EV Analytics</h1><p>Synthetic data. Graph is a local placeholder; Home Assistant renders the actual history chart.</p><section id="cards"></section></main>
+<script type="module">
+import "../ev-analytics-card.js";
+window.loadCardHelpers = async () => ({createCardElement() { const el=document.createElement("p");el.textContent="Recorder history chart appears here in Home Assistant.";return el; }});
+const sensor=(state,unit_of_measurement,state_class)=>({state:String(state),attributes:{unit_of_measurement,state_class}});
+const demo = [
+  ["ev-vehicle-overview",{name:"BYD Atto 3 EVO",soc:"sensor.battery",range:"sensor.range",odometer:"sensor.odometer"}],
+  ["ev-trip-analytics",{distance:"sensor.distance",energy:"sensor.trip_energy",price_per_kwh:0.30}],
+  ["ev-energy-statistics",{driving_energy_total:"sensor.driving_total",period_energy:"sensor.week_energy",period:"week"}],
+];
+const hass={language:"en",states:{"sensor.battery":sensor(78,"%"),"sensor.range":sensor(212,"km"),"sensor.odometer":sensor(1250,"km"),
+  "sensor.distance":sensor(21,"km"),"sensor.trip_energy":sensor(4.2,"kWh"),"sensor.driving_total":sensor(256,"kWh","total_increasing"),"sensor.week_energy":sensor(18.9,"kWh")}};
+for (const [type,cfg] of demo){const card=document.createElement(type);card.setConfig(cfg);card.hass=hass;document.querySelector("#cards").append(card);}
+</script></html>
