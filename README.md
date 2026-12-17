@@ -30,6 +30,17 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 - Trips and the range reference survive restarts. Historical trips from the old helpers are not imported. For a first setup there's no known charge reference for learning until you record a charge or the integration detects one.
 - Energy estimates use the whole-trip drop in battery percentage times usable capacity; precision is limited by the vehicle's SoC steps and reporting lag. A zero or missing drop does **not** count as zero energy. The cumulative sensor only adds trips with a usable estimate, so it will undercount total energy if telemetry misses trips. It is not wallbox energy or a billing meter. Charging Analytics and Battery Health are intentionally not included.
 
+## BYD smart polling with a phone Wi-Fi trigger
+
+Smart polling runs in a **separate Home Assistant automation** for the BYD telemetry source. EV Analytics does not install that automation, change polling intervals, or request GPS. It reads the resulting vehicle entities and can use the same car-specific phone flag as an optional input for trip detection.
+
+1. Use each phone's Home Assistant Companion App Wi-Fi/SSID sensor to check whether it is connected to **this car's Wi-Fi network**. Combine the checks with **OR** into one template binary sensor. The first phone connecting turns the flag on; additional phones do not trigger another refresh. Ordinary Wi-Fi changes outside the car do not count.
+2. On the first connection, fetch telemetry and GPS immediately. While any tracked phone is connected or the BYD reports that it is on, poll both every **60 seconds**.
+3. When the last phone disconnects, fetch once immediately and keep the **60-second** polling for up to **5 minutes**, or until the BYD reports that it is locked, whichever comes first. The vehicle-on signal can keep polling active independently.
+4. When parked and idle, poll both every **4 hours**. If EVCC shows that this BYD is actively charging, keep **telemetry** at **60 seconds** even while parked; charging alone does not speed up GPS polling.
+
+In **EV Analytics → Optional signals → Phone connected to this car**, select the **template binary sensor**, not the raw text-valued SSID sensors. Keep **Vehicle on / ready to drive** mapped as the primary signal, so trips do not depend solely on the phone connecting. Use your own car's SSID and entity IDs.
+
 ## Release and development
 
 The existing repo now has the [Marketplace custom integration layout](https://contributors.home-assistant.io/marketplace/guides/integrations/), with a single HACS category **Integration**. The frontend module is included inside the integration; there is no second Marketplace install. Before requesting official catalog inclusion, validate real sensor mapping in Home Assistant, verify the statistics chart, capture a synthetic screenshot, choose a license, and publish a release.
