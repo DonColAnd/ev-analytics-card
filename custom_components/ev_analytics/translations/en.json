@@ -1,0 +1,100 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "1 of 3 · Vehicle",
+        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login or change your polling.",
+        "data": {
+          "name": "Vehicle name",
+          "odometer": "Odometer",
+          "soc": "Battery state of charge",
+          "ignition": "Vehicle on / ready to drive"
+        },
+        "data_description": {
+          "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
+          "soc": "0–100 percent, not 0–1.",
+          "ignition": "On when this vehicle is running or ready to drive."
+        }
+      },
+      "reconfigure": {
+        "title": "1 of 3 · Vehicle",
+        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login or change your polling.",
+        "data": {
+          "name": "Vehicle name",
+          "odometer": "Odometer",
+          "soc": "Battery state of charge",
+          "ignition": "Vehicle on / ready to drive"
+        },
+        "data_description": {
+          "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
+          "soc": "0–100 percent, not 0–1.",
+          "ignition": "On when this vehicle is running or ready to drive."
+        }
+      },
+      "optional": {
+        "title": "2 of 3 · Optional signals",
+        "description": "Skip this step if you only have the three basic entities. A battery percentage increase still detects charging away from home.",
+        "data": {
+          "charging": "Vehicle charging",
+          "phone": "Phone connected to this car",
+          "plug": "Vehicle cable plugged in",
+          "factory_range": "Vehicle-reported range",
+          "evcc_charging": "EVCC charging",
+          "evcc_connected": "EVCC cable connected",
+          "evcc_vehicle": "EVCC selected vehicle",
+          "evcc_vehicle_value": "Exact EVCC state for this EV"
+        },
+        "data_description": {
+          "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
+          "evcc_vehicle_value": "Copy the actual state from Home Assistant's developer tools, not the dashboard label."
+        }
+      },
+      "calibration": {
+        "title": "3 of 3 · Range calibration",
+        "description": "Defaults reproduce the current BYD setup. The starting estimate is used until a plausible driving sample is available.",
+        "data": {
+          "capacity": "Usable battery capacity",
+          "fallback": "Starting range at 100%"
+        }
+      }
+    },
+    "error": {
+      "required": "Enter a value for this field.",
+      "different_entities": "Choose a separate sensor for the battery level.",
+      "duplicate": "This odometer is already configured.",
+      "evcc_vehicle_pair": "Provide both the EVCC vehicle entity and its exact state for this car, or leave both blank.",
+      "evcc_car_identity": "Add the vehicle charging signal or EVCC vehicle mapping so another car cannot reset your range."
+    },
+    "abort": {
+      "reconfigure_successful": "Vehicle setup updated."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "soc": {
+        "name": "Battery state of charge"
+      },
+      "odometer": {
+        "name": "Odometer"
+      },
+      "range": {
+        "name": "Realistic remaining range"
+      },
+      "since_charge": {
+        "name": "Distance since last charge"
+      },
+      "trip_distance": {
+        "name": "Last trip distance"
+      },
+      "trip_energy": {
+        "name": "Last trip energy estimate"
+      },
+      "trip_duration": {
+        "name": "Last trip duration"
+      },
+      "driving_energy": {
+        "name": "Estimated driving energy total"
+      }
+    }
+  }
+}

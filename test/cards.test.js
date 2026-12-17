@@ -13,7 +13,7 @@ const registry = new Map();
 globalThis.HTMLElement = Element;
 globalThis.document = { createElement: () => new Element() };
 globalThis.window = { customElements: { get: k => registry.get(k), define: (k,v) => registry.set(k,v) } };
-const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards } = await import("../ev-analytics-card.js");
+const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
 const state = (state, unit_of_measurement, state_class) => ({state, attributes:{unit_of_measurement,state_class}});
 const trip = { distance: "sensor.distance", energy: "sensor.energy", price_per_kwh: .30 };
 const hass = { language:"en", states: {"sensor.distance":state("20","km"),"sensor.energy":state("3600","Wh"),"sensor.soc":state("78","%")} };
@@ -104,4 +104,15 @@ test("pending graph can't attach after its configuration is replaced", async () 
   await tick();
   assert.equal(card.graphSlot.children.length,0);
   assert.match(card.hint.textContent,/Select a cumulative/);
+});
+
+test("cards bind automatically for one integration vehicle; two vehicles require selection", () => {
+  const one={state:"78",attributes:{unit_of_measurement:"%",ev_analytics_key:"soc",ev_analytics_vehicle:"car1"}};
+  const source={states:{"sensor.ev_battery":one}};
+  assert.deepEqual(autoEntities(source,"vehicle"),{soc:"sensor.ev_battery"});
+  const card=new (registry.get("ev-vehicle-overview"))();
+  card.setConfig({}); card.hass=source;
+  assert.match(text(card.list),/78 %/);
+  const two={states:{...source.states,"sensor.ev_battery_other":{...one,attributes:{...one.attributes,ev_analytics_vehicle:"car2"}}}};
+  assert.deepEqual(autoEntities(two,"vehicle"),{});
 });

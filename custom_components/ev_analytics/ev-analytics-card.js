@@ -15,6 +15,24 @@ const DEFINITIONS = {
 const entityPattern = /^(sensor|input_number)\.[a-z0-9_]+$/;
 const energyFactors = { Wh: 0.001, kWh: 1, MWh: 1000 };
 const distanceFactors = { m: 0.001, km: 1, mi: 1.609344 };
+const AUTO = {
+  vehicle: { soc: "soc", range: "range", odometer: "odometer" },
+  trip: { distance: "trip_distance", energy: "trip_energy", duration: "trip_duration" },
+  energy: { driving_energy_total: "driving_energy" },
+};
+export function autoEntities(hass, kind) {
+  const sources = new Map();
+  for (const [id, state] of Object.entries(hass?.states ?? {})) {
+    const group = state.attributes?.ev_analytics_vehicle;
+    const key = state.attributes?.ev_analytics_key;
+    if (!group || !key || !entityPattern.test(id)) continue;
+    if (!sources.has(group)) sources.set(group, new Map());
+    sources.get(group).set(key, id);
+  }
+  if (sources.size !== 1) return {};
+  const ids = sources.values().next().value;
+  return Object.fromEntries(Object.entries(AUTO[kind]).filter(([,key]) => ids.has(key)).map(([field,key]) => [field, ids.get(key)]));
+}
 const limits = { day: 14, week: 56, month: 365 };
 
 export function numberOf(value) {
@@ -170,26 +188,48 @@ class AnalyticsCard extends HTMLElement {
     this.graphSlot.replaceChildren();
     this.graphState = "";
     this.graphToken = {};
+    this.graphKey = undefined;
+    this.syncGraph();
     this.update();
-    if (this.constructor.kind === "energy" && this.config.driving_energy_total) this.mountGraph(this.graphToken);
   }
 
   set hass(value) {
     this._hass = value;
+    this.syncGraph();
     if (this.graph) this.graph.hass = value;
     this.update();
   }
 
   getCardSize() { return this.constructor.kind === "energy" ? 5 : 3; }
 
-  async mountGraph(token) {
+  resolved() {
+    const c = this.config;
+    const kind = this.constructor.kind;
+    if (!c || Object.keys(DEFINITIONS[kind].fields).some(key => c[key])) return c;
+    return { ...c, ...autoEntities(this._hass, kind) };
+  }
+
+  syncGraph() {
+    if (this.constructor.kind !== "energy") return;
+    const c = this.resolved();
+    const key = c?.driving_energy_total;
+    if (key === this.graphKey) return;
+    this.graphKey = key;
+    this.graph = undefined;
+    this.graphState = "";
+    this.graphSlot.replaceChildren();
+    this.graphToken = {};
+    if (key) this.mountGraph(this.graphToken, c);
+  }
+
+  async mountGraph(token, config) {
     this.graphState = "loading";
     this.update();
     try {
       if (typeof window.loadCardHelpers !== "function") throw new Error("Helpers unavailable");
       const helpers = await window.loadCardHelpers();
       if (token !== this.graphToken) return;
-      const graph = helpers.createCardElement(statisticsConfig(this.config));
+      const graph = helpers.createCardElement(statisticsConfig(config));
       if (this._hass) graph.hass = this._hass;
       this.graphSlot.replaceChildren(graph);
       this.graph = graph;
@@ -202,7 +242,7 @@ class AnalyticsCard extends HTMLElement {
   }
 
   update() {
-    const c = this.config;
+    const c = this.resolved();
     if (!c) return;
     const hass = this._hass;
     const kind = this.constructor.kind;
@@ -221,7 +261,7 @@ class AnalyticsCard extends HTMLElement {
     } else if (kind === "trip") {
       const trip = readTrip(c, hass);
       if (c.distance) add("Distance", trip.distance);
-      if (c.energy) add("Energy used", trip.energy);
+      if (c.energy) add(hass?.states?.[c.energy]?.attributes?.estimate_method ? "Estimated driving energy" : "Energy used", trip.energy);
       if (c.consumption || c.distance && c.energy) add(trip.consumption.estimated ? "Calculated consumption" : "Consumption", trip.consumption);
       if (c.duration) add("Duration", trip.duration);
       if (c.price_per_kwh !== undefined) add("Estimated energy cost", trip.cost);
@@ -238,7 +278,7 @@ class AnalyticsCard extends HTMLElement {
         }
       }
     }
-    if (!message && !metrics.length && kind !== "energy") message = "Edit this card to choose your vehicle sensors.";
+    if (!message && !metrics.length && kind !== "energy") message = "Set up EV Analytics for one vehicle or choose sensors in the card editor.";
     const lang = hass?.locale?.language || hass?.language;
     let format;
     try { format = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }); }

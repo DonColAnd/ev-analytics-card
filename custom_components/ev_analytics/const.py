@@ -1,0 +1,16 @@
+DOMAIN = "ev_analytics"
+ODOMETER = "odometer"
+SOC = "soc"
+IGNITION = "ignition"
+FACTORY_RANGE = "factory_range"
+CHARGING = "charging"
+PHONE = "phone"
+PLUG = "plug"
+EVCC_CHARGING = "evcc_charging"
+EVCC_CONNECTED = "evcc_connected"
+EVCC_VEHICLE = "evcc_vehicle"
+EVCC_VALUE = "evcc_vehicle_value"
+CAPACITY = "capacity"
+FALLBACK = "fallback"
+SIGNALS = (ODOMETER, SOC, IGNITION, FACTORY_RANGE, CHARGING, PHONE, PLUG,
+           EVCC_CHARGING, EVCC_CONNECTED, EVCC_VEHICLE)

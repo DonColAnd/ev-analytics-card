@@ -1,0 +1,100 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "1 von 3 · Fahrzeug",
+        "description": "Wähle die drei vorhandenen Fahrzeugsensoren. Die Integration benötigt keinen Fahrzeug-Login und ändert dein Polling nicht.",
+        "data": {
+          "name": "Fahrzeugname",
+          "odometer": "Kilometerzähler",
+          "soc": "Akkustand",
+          "ignition": "Fahrzeug an / fahrbereit"
+        },
+        "data_description": {
+          "odometer": "Gesamtkilometerstand, nicht der Tageskilometerzähler. In km oder mi.",
+          "soc": "0 bis 100 Prozent, nicht 0 bis 1.",
+          "ignition": "An, wenn das Auto eingeschaltet oder fahrbereit ist."
+        }
+      },
+      "reconfigure": {
+        "title": "1 von 3 · Fahrzeug",
+        "description": "Wähle die drei vorhandenen Fahrzeugsensoren. Die Integration benötigt keinen Fahrzeug-Login und ändert dein Polling nicht.",
+        "data": {
+          "name": "Fahrzeugname",
+          "odometer": "Kilometerzähler",
+          "soc": "Akkustand",
+          "ignition": "Fahrzeug an / fahrbereit"
+        },
+        "data_description": {
+          "odometer": "Gesamtkilometerstand, nicht der Tageskilometerzähler. In km oder mi.",
+          "soc": "0 bis 100 Prozent, nicht 0 bis 1.",
+          "ignition": "An, wenn das Auto eingeschaltet oder fahrbereit ist."
+        }
+      },
+      "optional": {
+        "title": "2 von 3 · Optionale Signale",
+        "description": "Du kannst alles leer lassen. Ein Anstieg des Akkustands erkennt weiterhin eine Ladung unterwegs.",
+        "data": {
+          "charging": "Fahrzeug lädt",
+          "phone": "Handy mit diesem Auto verbunden",
+          "plug": "Ladekabel am Fahrzeug",
+          "factory_range": "Reichweite laut Fahrzeug",
+          "evcc_charging": "EVCC lädt",
+          "evcc_connected": "EVCC-Kabel verbunden",
+          "evcc_vehicle": "In EVCC gewähltes Fahrzeug",
+          "evcc_vehicle_value": "Exakter EVCC-Statuswert für dieses Fahrzeug"
+        },
+        "data_description": {
+          "phone": "Nur ein fahrzeugspezifisches Signal wählen, das nicht für andere Autos auslöst.",
+          "evcc_vehicle_value": "Übernimm den tatsächlichen Statuswert aus den Entwicklerwerkzeugen, nicht die angezeigte Beschriftung."
+        }
+      },
+      "calibration": {
+        "title": "3 von 3 · Reichweitenschätzung",
+        "description": "Die Vorgaben entsprechen dem bisherigen BYD-Setup. Bis zur ersten plausiblen Messung bleibt der Startwert aktiv.",
+        "data": {
+          "capacity": "Nutzbare Akkukapazität",
+          "fallback": "Startwert bei 100 %"
+        }
+      }
+    },
+    "error": {
+      "required": "Gib einen Wert für dieses Feld ein.",
+      "different_entities": "Wähle einen separaten Sensor für den Akkustand.",
+      "duplicate": "Dieser Kilometerzähler ist bereits eingerichtet.",
+      "evcc_vehicle_pair": "Hinterlege EVCC-Fahrzeugentität und Statuswert zusammen oder lass beide leer.",
+      "evcc_car_identity": "Ergänze den Fahrzeug-Ladestatus oder die EVCC-Fahrzeugzuordnung, damit ein anderes Auto den Zähler nicht zurücksetzt."
+    },
+    "abort": {
+      "reconfigure_successful": "Fahrzeugzuordnung aktualisiert."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "soc": {
+        "name": "Akkustand"
+      },
+      "odometer": {
+        "name": "Kilometerzähler"
+      },
+      "range": {
+        "name": "Realistische Restreichweite"
+      },
+      "since_charge": {
+        "name": "Strecke seit letzter Ladung"
+      },
+      "trip_distance": {
+        "name": "Strecke letzte Fahrt"
+      },
+      "trip_energy": {
+        "name": "Geschätzte Energie letzte Fahrt"
+      },
+      "trip_duration": {
+        "name": "Dauer letzte Fahrt"
+      },
+      "driving_energy": {
+        "name": "Geschätzte Fahrenergie gesamt"
+      }
+    }
+  }
+}

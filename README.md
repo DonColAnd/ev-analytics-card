@@ -1,55 +1,33 @@
-# EV Analytics Cards for Home Assistant
+# EV Analytics for Home Assistant
 
-One dashboard package, three cards. Built initially around a BYD Atto 3 EVO setup, with configurable entities for other EVs. This is a **Marketplace/HACS Dashboard** package, not a Core integration: it reads existing Home Assistant entities, runs in the browser, and never needs BYD credentials.
+One **custom integration** with three bundled dashboard cards. It reads existing vehicle entities and calculates trips and realistic remaining range inside Home Assistant, even with no dashboard open. Initially modeled on the BYD Atto 3 EVO setup. It does not need your vehicle password, change polling, or control the car.
+
+## Try it locally
+
+1. Copy the full `custom_components/ev_analytics` directory to `/config/custom_components/ev_analytics` and restart Home Assistant. For a first check, use a test instance or leave the old automations intact. This private repository cannot be installed via the public Marketplace yet.
+2. Go to **Settings → Devices & services → Add integration → EV Analytics**. Follow the three screens:
+   - **Vehicle:** choose the **lifetime odometer**, **battery percentage**, and **vehicle on/ready** entities.
+   - **Optional signals:** choose BYD charging, cable, the factory range reading, an optional *car-specific* phone signal and/or EVCC. If EVCC also charges another car, select the EVCC vehicle entity and enter the actual state for the EV you are configuring. Leave optional fields blank if you do not have them.
+   - **Calibration:** confirm usable battery capacity and the starting estimate at 100%. The BYD defaults are 74.8 kWh and 304 km. Settings can be changed through **Reconfigure** on the integration entry.
+3. Refresh the browser. Add **EV Analytics: Vehicle Overview**, **Trip Analytics**, and **Energy Statistics** from the dashboard card picker. A single configured vehicle is picked up automatically if no sensor IDs are entered on the card. With several vehicles, map output sensors explicitly in each card. If an earlier manual dashboard resource was added for v0.1, remove that old resource before reloading so it cannot register stale card types first.
 
 | Card | Shows |
 | --- | --- |
-| Vehicle Overview | Battery %, estimated range, odometer, optional local vehicle image |
-| Trip Analytics | Last-trip distance, energy, efficiency, duration and an optional energy-cost estimate |
-| Energy Statistics | Energy used for driving, by day, week or month, from Home Assistant's long-term statistics |
+| Vehicle Overview | Battery %, realistic remaining range, odometer; optional local image |
+| Trip Analytics | Last-trip distance, duration and estimated energy where a usable SoC drop was recorded |
+| Energy Statistics | Estimated driving energy per day, week or month from Home Assistant's statistics |
 
-Charging Analytics and Battery Health are intentionally not included. The package does not create entities, reconstruct trips, or derive driving energy from charging energy.
+## What the backend does
 
-## Install for local testing
+- A trip starts when the car reports ready/on or an optional car-specific phone flag turns on, except while the car is charging. It ends after at least five minutes off with no active phone flag. A late odometer report can correct trip distance until the next trip begins. Unknown ignition does not end a trip. Separate trips cannot be recovered if the source never reports a start/stop.
+- A battery percentage rise takes the current odometer and percentage as the common reference for the distance-since-charge and range sensors; it leaves the last trip alone. At home, optional EVCC recognizes actual charging followed by unplugging, not a PV pause. An increase can include regeneration or sensor rounding; that is the deliberately simple rule in the BYD setup.
+- A full-range sample uses `distance ÷ percentage-point drop × 100` after at least **20 km and 5 percentage points** from the reference. Samples outside **150–500 km** are ignored. Current SoC scales the last plausible measurement, or the configured fallback before one exists.
+- To seed or correct the reference, use **Developer tools → Actions → EV Analytics: Record a past charge**. Enter the odometer in km and the battery percentage **at the end of that charge**. When only one vehicle is configured, the vehicle field may be left blank.
+- Trips and the range reference survive restarts. Historical trips from the old helpers are not imported. For a first setup there's no known charge reference for learning until you record a charge or the integration detects one.
+- Energy estimates use the whole-trip drop in battery percentage times usable capacity; precision is limited by the vehicle's SoC steps and reporting lag. A zero or missing drop does **not** count as zero energy. The cumulative sensor only adds trips with a usable estimate, so it will undercount total energy if telemetry misses trips. It is not wallbox energy or a billing meter. Charging Analytics and Battery Health are intentionally not included.
 
-1. Copy `ev-analytics-card.js` to `/config/www/ev-analytics-card.js` (create the `www` directory if needed).
-2. In Home Assistant, go to **Settings → Dashboards → Resources**, add `/local/ev-analytics-card.js` as a **JavaScript module**, then reload the browser. Enable Advanced Mode in your Home Assistant profile if Resources is hidden.
-3. In a dashboard, add the cards from the picker or use the example YAML below. The IDs are placeholders. Map them to existing sensors from your BYD data source and trip logger.
+## Release and development
 
-```yaml
-type: vertical-stack
-cards:
-  - type: custom:ev-vehicle-overview
-    name: BYD Atto 3 EVO
-    soc: sensor.byd_battery
-    range: sensor.byd_realistic_range
-    odometer: sensor.byd_odometer
-    # image: /local/byd.webp
-  - type: custom:ev-trip-analytics
-    distance: sensor.byd_last_trip_distance
-    energy: sensor.byd_last_trip_energy
-    # consumption: sensor.byd_last_trip_consumption
-    # duration: sensor.byd_last_trip_duration
-    price_per_kwh: 0.30
-    currency: EUR
-  - type: custom:ev-energy-statistics
-    driving_energy_total: sensor.byd_driving_energy_total
-    period: day
-    days_to_show: 14
-    # period_energy: sensor.byd_monthly_driving_energy
-```
+The existing repo now has the [Marketplace custom integration layout](https://contributors.home-assistant.io/marketplace/guides/integrations/), with a single HACS category **Integration**. The frontend module is included inside the integration; there is no second Marketplace install. Before a public release, validate the config flow and real sensor mapping in Home Assistant, verify the statistics chart, capture a synthetic screenshot, choose a license, and publish a release.
 
-- **Trip** values should all describe the same completed trip. Consumption is calculated from energy and distance only when both units are understood and distance is positive. Estimated cost is trip energy times the configured price, not a bill or a measure of AC charging losses. Omit the price to hide this estimate.
-- **Energy** needs a cumulative *driving* energy sensor with unit `Wh`, `kWh`, or `MWh`, valid long-term statistics, and state class `total` or `total_increasing`. Do not use a last-trip value or wallbox total as this entity. If you do not have a suitable cumulative entity yet, leave that card unconfigured. Optional period energy displays the live value of a separate, already aggregated sensor.
-- Missing readings appear as a dash; zero is a valid reading. Range is displayed from your chosen sensor. The cards are read-only and use Home Assistant's own theme.
-
-## Marketplace / HACS release checklist
-
-- Keep the repository name `ev-analytics-card` so it matches the root JavaScript file.
-- Test the installation and visual editor on an actual Home Assistant instance and check all three cards with real sensors.
-- Add a screenshot with synthetic data, choose a license, and make the repository public when ready. Create a GitHub release. Try adding it in HACS as a custom repository, category **Dashboard**, before requesting catalog inclusion.
-- Packaging follows the [Home Assistant Marketplace dashboard guide](https://contributors.home-assistant.io/marketplace/guides/dashboard/) and [HACS Dashboard requirements](https://hacs.dev/docs/publish/plugin/). It is not currently listed.
-
-## Development
-
-Run `npm test` (Node.js 22+; no npm dependencies) for contract, unit conversion and mocked rendering tests. These do not replace testing inside Home Assistant. For a synthetic preview, serve the repository with `python3 -m http.server 8888 --bind 127.0.0.1` and open `http://127.0.0.1:8888/demo/`.
+Run `python3 -m unittest discover -s test -p 'test_*.py'` and `npm test` (Node 22+). Tests use synthetic telemetry and mocked frontend APIs; local success does not prove installation on a real HA instance. For a synthetic frontend preview, serve the repo with `python3 -m http.server 8888 --bind 127.0.0.1` and open `http://127.0.0.1:8888/demo/`.

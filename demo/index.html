@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;margin:0;padding:24px;color:#202124;background:#eff1f5}main{max-width:760px;margin:auto}section{display:grid;gap:14px}ha-card{display:block;border:1px solid #d7d9de;border-radius:16px}</style>
 <main><h1>EV Analytics</h1><p>Synthetic data. Graph is a local placeholder; Home Assistant renders the actual history chart.</p><section id="cards"></section></main>
 <script type="module">
-import "../ev-analytics-card.js";
+import "../custom_components/ev_analytics/ev-analytics-card.js";
 window.loadCardHelpers = async () => ({createCardElement() { const el=document.createElement("p");el.textContent="Recorder history chart appears here in Home Assistant.";return el; }});
 const sensor=(state,unit_of_measurement,state_class)=>({state:String(state),attributes:{unit_of_measurement,state_class}});
 const demo = [

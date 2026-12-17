@@ -1,0 +1,30 @@
+mark_charge:
+  name: Record a past charge
+  description: Set the shared odometer and battery reference to the end of a past charge.
+  fields:
+    entry_id:
+      name: Vehicle
+      description: Choose the vehicle if multiple vehicles are configured.
+      selector:
+        config_entry:
+          integration: ev_analytics
+    odometer_km:
+      name: Odometer after charging
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 10000000
+          step: 0.1
+          unit_of_measurement: km
+          mode: box
+    battery_percent:
+      name: Battery after charging
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+          step: 0.1
+          unit_of_measurement: "%"
+          mode: box
