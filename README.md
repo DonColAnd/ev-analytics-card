@@ -2,9 +2,13 @@
 
 One **custom integration** with three bundled dashboard cards. It reads existing vehicle entities and calculates trips and realistic remaining range inside Home Assistant, even with no dashboard open. Initially modeled on the BYD Atto 3 EVO setup. It does not need your vehicle password, change polling, or control the car.
 
-## Try it locally
+## Install from Marketplace
 
-1. Copy the full `custom_components/ev_analytics` directory to `/config/custom_components/ev_analytics` and restart Home Assistant. For a first check, use a test instance or leave the old automations intact. This private repository cannot be installed via the public Marketplace yet.
+In Home Assistant, go to **Settings → Marketplace → Add from link** and enter `DonColAnd/ev-analytics-card`. If asked for a type, choose **Integration**. Install it, then continue with step 2 below. This repository is not in the default Marketplace catalog.
+
+## Manual installation and setup
+
+1. Copy the full `custom_components/ev_analytics` directory to `/config/custom_components/ev_analytics` and restart Home Assistant. For a first check, use a test instance or leave the old automations intact.
 2. Go to **Settings → Devices & services → Add integration → EV Analytics**. Follow the three screens:
    - **Vehicle:** choose the **lifetime odometer**, **battery percentage**, and **vehicle on/ready** entities.
    - **Optional signals:** choose BYD charging, cable, the factory range reading, an optional *car-specific* phone signal and/or EVCC. If EVCC also charges another car, select the EVCC vehicle entity and enter the actual state for the EV you are configuring. Leave optional fields blank if you do not have them.
@@ -28,6 +32,6 @@ One **custom integration** with three bundled dashboard cards. It reads existing
 
 ## Release and development
 
-The existing repo now has the [Marketplace custom integration layout](https://contributors.home-assistant.io/marketplace/guides/integrations/), with a single HACS category **Integration**. The frontend module is included inside the integration; there is no second Marketplace install. Before a public release, validate the config flow and real sensor mapping in Home Assistant, verify the statistics chart, capture a synthetic screenshot, choose a license, and publish a release.
+The existing repo now has the [Marketplace custom integration layout](https://contributors.home-assistant.io/marketplace/guides/integrations/), with a single HACS category **Integration**. The frontend module is included inside the integration; there is no second Marketplace install. Before requesting official catalog inclusion, validate real sensor mapping in Home Assistant, verify the statistics chart, capture a synthetic screenshot, choose a license, and publish a release.
 
 Run `python3 -m unittest discover -s test -p 'test_*.py'` and `npm test` (Node 22+). Tests use synthetic telemetry and mocked frontend APIs; local success does not prove installation on a real HA instance. For a synthetic frontend preview, serve the repo with `python3 -m http.server 8888 --bind 127.0.0.1` and open `http://127.0.0.1:8888/demo/`.
