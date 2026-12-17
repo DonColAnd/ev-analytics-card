@@ -41,6 +41,12 @@ Smart polling runs in a **separate Home Assistant automation** for the BYD telem
 
 In **EV Analytics → Optional signals → Phone connected to this car**, select the **template binary sensor**, not the raw text-valued SSID sensors. Keep **Vehicle on / ready to drive** mapped as the primary signal, so trips do not depend solely on the phone connecting. Use your own car's SSID and entity IDs.
 
+### Adapting smart polling to other EVs
+
+Use the same pattern if your vehicle integration supports it: switch to frequent updates only when the car is driving or ready to drive, using a reliable vehicle-specific signal such as ignition, movement, or a phone connected to that car's Wi-Fi. When the car is parked, stop polling if possible or check only occasionally. **Every four hours** is the interval in this BYD setup, not a universal recommendation.
+
+The goal is fewer requests and fewer unnecessary wake-ups, which can reduce standby power use on vehicles whose API wakes the car. The effect depends on the vehicle and its API. Prefer event-based telemetry or cached data that does not wake the vehicle when available, and follow the manufacturer's recommendations (for example, [Tesla Fleet API polling guidance](https://developer.tesla.com/docs/fleet-api/getting-started/best-practices#avoid-polling-device-data)).
+
 ## Release and development
 
 The existing repo now has the [Marketplace custom integration layout](https://contributors.home-assistant.io/marketplace/guides/integrations/), with a single HACS category **Integration**. The frontend module is included inside the integration; there is no second Marketplace install. Before requesting official catalog inclusion, validate real sensor mapping in Home Assistant, verify the statistics chart, capture a synthetic screenshot, choose a license, and publish a release.
