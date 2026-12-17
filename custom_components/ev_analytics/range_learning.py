@@ -6,6 +6,7 @@ MIN_KM = 20
 MIN_DROP = 5
 MIN_SAMPLES = 3
 MAX_SAMPLES = 40
+MAX_TRIPS = 40
 CORRECTION_WINDOW = 300
 TEMP_BAND = 10
 MIN_TEMP_KM = 60
@@ -31,6 +32,7 @@ def outside_celsius(value, unit):
 @dataclass
 class RangeLearner:
     samples: list = field(default_factory=list)
+    trips: list = field(default_factory=list)
     pending: dict | None = None
     bucket_km: float = 0.0
     bucket_drop: float = 0.0
@@ -46,17 +48,14 @@ class RangeLearner:
         if not keep_temperature:
             obj.samples = [{**s, "temp": None} for s in obj.samples]
             if obj.pending is not None:
-                obj.pending = {**obj.pending, "temp": None}
+                obj.pending = {**obj.pending, "temp": None, "temp_km": 0}
             obj.bucket_temp_km = obj.bucket_temp_sum = 0.0
             obj.trip_temp_km = obj.trip_temp_sum = 0.0
         return obj
 
-    def stop_observing(self):
-        """Keep qualified history, but do not bridge trips across a disabled period."""
-        self.pending = None
+    def reset_training_window(self):
+        """Keep trip log and trained history when the range model is turned off."""
         self.bucket_km = self.bucket_drop = self.bucket_temp_km = self.bucket_temp_sum = 0.0
-        self.trip_prev_km = None
-        self.trip_temp_km = self.trip_temp_sum = 0.0
 
     def _distance_temperature(self, km, temp):
         if km is None:
@@ -68,7 +67,7 @@ class RangeLearner:
         if self.trip_prev_km is None or km > self.trip_prev_km:
             self.trip_prev_km = km
 
-    def observe(self, before, tracker, now, km, soc, temperature, charging):
+    def observe(self, before, tracker, now, km, soc, temperature, charging, learning=True):
         previous_trip = before.get("trip_start_at") is not None
         active_trip = tracker.trip_start_at is not None
         new_trip = not previous_trip and active_trip
@@ -78,7 +77,7 @@ class RangeLearner:
                 if isinstance(tracker.last_trip_km, (float, int)):
                     self.pending["km"] = max(self.pending["km"], tracker.last_trip_km)
             if new_trip or now >= self.pending["until"] or charging:
-                self._accept_pending()
+                self._accept_pending(learning)
 
         if new_trip:
             self.trip_prev_km = km
@@ -87,21 +86,37 @@ class RangeLearner:
             self._distance_temperature(km, temperature)
         if previous_trip and not active_trip:
             start_soc = before.get("trip_start_soc")
-            if (not before.get("charged_in_trip") and not tracker.charged_in_trip and not charging
-                    and start_soc is not None and soc is not None and 0 <= soc <= start_soc
-                    and tracker.last_trip_km is not None and tracker.last_trip_km > 0):
+            if tracker.last_trip_km is not None and tracker.last_trip_km > 0:
+                qualified = (not before.get("charged_in_trip") and not tracker.charged_in_trip
+                             and not charging and start_soc is not None and soc is not None
+                             and 0 <= soc <= start_soc)
+                drop = start_soc - soc if qualified else None
                 temp = None
                 if self.trip_temp_km >= 0.75 * tracker.last_trip_km:
                     temp = round(self.trip_temp_sum / self.trip_temp_km, 1)
-                self.pending = {"km": tracker.last_trip_km, "soc": start_soc - soc,
-                                "until": now + CORRECTION_WINDOW, "temp": temp}
+                duration = getattr(tracker, "last_trip_seconds", None)
+                energy = getattr(tracker, "last_trip_kwh", None)
+                self.pending = {"km": tracker.last_trip_km, "soc": drop,
+                                "until": now + CORRECTION_WINDOW, "temp": temp,
+                                "temp_km": self.trip_temp_km, "train": learning,
+                                "ended_at": round(before.get("off_since") or now),
+                                "minutes": round(duration / 60, 1) if duration is not None else None,
+                                "kwh": round(energy, 3) if energy is not None and qualified else None}
             self.trip_prev_km = None
             self.trip_temp_km = self.trip_temp_sum = 0.0
 
-    def _accept_pending(self):
+    def _accept_pending(self, learning=True):
         trip, self.pending = self.pending, None
         km, drop, temp = trip["km"], trip["soc"], trip["temp"]
-        if not (0 < km <= 500 and 0 <= drop <= 100):
+        if not 0 < km:
+            return
+        if trip.get("temp_km", km) < 0.75 * km:
+            temp = None
+        if trip.get("ended_at") is not None:
+            record = {"end": trip["ended_at"], "km": round(km, 1), "min": trip.get("minutes"),
+                      "kwh": trip.get("kwh"), "temp_c": temp}
+            self.trips = (self.trips + [record])[-MAX_TRIPS:]
+        if not (learning and trip.get("train", True) and drop is not None and km <= 500 and 0 <= drop <= 100):
             return
         self.bucket_km += km
         self.bucket_drop += drop

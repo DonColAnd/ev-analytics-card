@@ -92,4 +92,27 @@ class TestLearning(unittest.TestCase):
             before={"trip_start_at":1,"trip_start_soc":80,"charged_in_trip":charged_earlier}
             stopped=SimpleNamespace(trip_start_at=None,last_trip_km=25,charged_in_trip=False)
             m.observe(before,stopped,250,125,soc,None,charging)
-            self.assertIsNone(m.pending)
+            self.assertIsNotNone(m.pending)
+            self.assertIsNone(m.pending['soc'])
+            m._accept_pending()
+            self.assertIsNone(m.trips[0]['kwh'])
+            self.assertFalse(m.samples)
+
+    def test_journal_is_capped_and_independent_of_learning(self):
+        m=model.RangeLearner()
+        for i in range(50):
+            m.pending={"km":30,"soc":10,"temp":6,"until":10,"ended_at":i+1,"kwh":2.5,"minutes":20}
+            m._accept_pending(learning=False)
+        self.assertEqual(len(m.trips),40)
+        self.assertEqual(m.trips[0]["end"],11)
+        self.assertEqual(len(m.samples),0)
+        restored=model.RangeLearner.from_store(asdict(m))
+        self.assertEqual(restored.trips,m.trips)
+        self.assertEqual(set(restored.trips[-1]),{"end","km","min","kwh","temp_c"})
+
+    def test_late_large_correction_does_not_overstate_temperature_coverage(self):
+        m=model.RangeLearner()
+        m.pending={"km":30,"soc":10,"temp":6,"temp_km":10,"until":10,"ended_at":100,"kwh":2.5,"minutes":20}
+        m._accept_pending()
+        self.assertIsNone(m.trips[0]["temp_c"])
+        self.assertIsNone(m.samples[0]["temp"])

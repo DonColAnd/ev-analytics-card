@@ -35,7 +35,7 @@ class Runtime:
         self.learner = learner
         self.learn = entry.data.get(RANGE_LEARNING, True)
         if not self.learn:
-            self.learner.stop_observing()
+            self.learner.reset_training_window()
         self.values = {}
         self.poller = PollingController(self) if self.data.get(POLL_MODE) in POLL_ENABLED else None
         self.signal = f"{DOMAIN}_update_{entry.entry_id}"
@@ -90,15 +90,18 @@ class Runtime:
             wall_charging=wall_charging, wall_connected=self.switch(EVCC_CONNECTED),
             plug=self.switch(PLUG), wall_for_vehicle=wall_for_vehicle,
         )
-        if self.learn:
-            self.learner.observe(before, self.tracker, now, km, soc, temperature,
-                                 charging is True or (wall_charging is True and wall_for_vehicle))
+        self.learner.observe(before, self.tracker, now, km, soc, temperature,
+                             charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
         estimate, basis, matching = self.learner.estimate(temperature) if self.learn else (None, None, 0)
         reference = self.tracker.full_range
         full_range = estimate or reference or self.tracker.fallback_km
         if values["range"] is not None and estimate is not None:
             values["range"] = round(estimate * soc / 100)
-        values.update(soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
+        odo_state, soc_state = self.state(ODOMETER), self.state(SOC)
+        values.update(trip_history=len(self.learner.trips), trips=self.learner.trips,
+                      odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
+                      soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
+                      soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
                       full_range=full_range, uses_fallback=estimate is None and reference is None,
                       range_basis=basis or ("since_charge" if reference else "starting_value"),
                       last_charge_full_range=reference, learned_ranges=len(self.learner.samples),
@@ -119,7 +122,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     await hass.http.async_register_static_paths([
         StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.2.0")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.5.0")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

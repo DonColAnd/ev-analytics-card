@@ -140,6 +140,9 @@
       },
       "polling_profile": {
         "name": "Intelligentes Abfrageprofil"
+      },
+      "trip_history": {
+        "name": "Fahrtenbuch"
       }
     }
   }

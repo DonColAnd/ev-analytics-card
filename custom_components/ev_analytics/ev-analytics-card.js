@@ -5,11 +5,11 @@ const DEFINITIONS = {
   },
   trip: {
     tag: "ev-trip-analytics", title: "Trip Analytics", description: "Distance, energy, efficiency, and estimated energy cost",
-    fields: { distance: "Distance", energy: "Energy used", consumption: "Consumption", duration: "Duration" },
+    fields: { distance: "Distance", energy: "Energy used", consumption: "Consumption", duration: "Duration", trip_history: "Trip log sensor (optional)" },
   },
   energy: {
     tag: "ev-energy-statistics", title: "Energy Statistics", description: "Driving energy by day, week, or month",
-    fields: { driving_energy_total: "Driving energy total", period_energy: "Current period energy (optional)" },
+    fields: { driving_energy_total: "Driving energy total", period_energy: "Current period energy (optional)", trip_history: "Trip log sensor (optional)" },
   },
 };
 const entityPattern = /^(sensor|input_number)\.[a-z0-9_]+$/;
@@ -17,8 +17,8 @@ const energyFactors = { Wh: 0.001, kWh: 1, MWh: 1000 };
 const distanceFactors = { m: 0.001, km: 1, mi: 1.609344 };
 const AUTO = {
   vehicle: { soc: "soc", range: "range", odometer: "odometer" },
-  trip: { distance: "trip_distance", energy: "trip_energy", duration: "trip_duration" },
-  energy: { driving_energy_total: "driving_energy" },
+  trip: { distance: "trip_distance", energy: "trip_energy", duration: "trip_duration", trip_history: "trip_history" },
+  energy: { driving_energy_total: "driving_energy", trip_history: "trip_history" },
 };
 export function autoEntities(hass, kind) {
   const sources = new Map();
@@ -110,6 +110,52 @@ export function statisticsConfig(config) {
   };
 }
 
+const RANGE_BASIS = {
+  learned_temperature: "Your driving history at similar temperatures",
+  learned: "Your driving history",
+  since_charge: "Consumption since the last recognised charge",
+  starting_value: "Configured starting value (not learned yet)",
+};
+const TRIP_BANDS = [[5, 15], [15, 30], [30, 60], [60, 120], [120, 240]];
+
+export function readTripHistory(hass, entity) {
+  const values = hass?.states?.[entity]?.attributes?.trips;
+  if (!Array.isArray(values)) return [];
+  return values.slice(-40).map(trip => {
+    const end = numberOf(trip?.end), km = numberOf(trip?.km);
+    const minutes = numberOf(trip?.min), kwh = numberOf(trip?.kwh), temp = numberOf(trip?.temp_c);
+    if (end === null || end <= 0 || !Number.isFinite(new Date(end * 1000).getTime()) || km === null || km <= 0) return null;
+    return {
+      end, km,
+      min: minutes !== null && minutes >= 0 ? minutes : null,
+      kwh: kwh !== null && kwh > 0 ? kwh : null,
+      temp: temp !== null && temp >= -60 && temp <= 65 ? temp : null,
+    };
+  }).filter(Boolean).sort((a,b) => b.end - a.end);
+}
+
+export function compareTemperatures(trips) {
+  return TRIP_BANDS.flatMap(([low, high]) => {
+    const group = trips.filter(t => t.km >= low && t.km < high && t.kwh > 0 && t.temp !== null);
+    const cold = group.filter(t => t.temp <= 5);
+    const warm = group.filter(t => t.temp >= 15);
+    if (cold.length < 3 || warm.length < 3) return [];
+    function consumption(values) {
+      return 100 * values.reduce((n,t) => n + t.kwh, 0) / values.reduce((n,t) => n + t.km, 0);
+    }
+    return [{ low, high, cold: consumption(cold), warm: consumption(warm), coldCount: cold.length, warmCount: warm.length }];
+  });
+}
+
+function dateText(value, lang, timeZone) {
+  if (value === null || value === undefined) return null;
+  const stamp = new Date(typeof value === "number" ? value * 1000 : value);
+  if (!Number.isFinite(stamp.getTime())) return null;
+  try { return new Intl.DateTimeFormat(lang, { dateStyle:"short", timeStyle:"short", timeZone }).format(stamp); }
+  catch { return new Intl.DateTimeFormat("en", { dateStyle:"short", timeStyle:"short" }).format(stamp); }
+}
+
+
 const css = [
   ":host{display:block;color:var(--primary-text-color,#202124)}",
   "ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff))}",
@@ -122,7 +168,17 @@ const css = [
   ".value{font-size:1.25rem;font-weight:650;line-height:1.45;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}",
   "img{display:block;width:100%;height:auto;max-height:180px;object-fit:contain}",
   "progress{width:100%;height:9px;accent-color:var(--primary-color,#007b75)}",
-  ".graph:empty{display:none}", ".graph>*{display:block}"
+  ".graph:empty{display:none}", ".graph>*{display:block}",
+  "details{border:1px solid var(--divider-color,#d7d9de);border-radius:12px;padding:10px 12px;min-width:0}",
+  "summary{cursor:pointer;font-weight:600;line-height:1.55}",
+  "details[open] summary{margin-bottom:8px}",
+  "details p{margin:8px 0 0}",
+  "dl{display:grid;grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);gap:7px 12px;margin:0;font-size:.88rem}",
+  "dt{color:var(--secondary-text-color,#5f6368)}dd{margin:0;overflow-wrap:anywhere}",
+  ".table-wrap{overflow:auto;max-width:100%}table{border-collapse:collapse;width:100%;font-size:.84rem;text-align:start}",
+  "th,td{text-align:start;border-bottom:1px solid var(--divider-color,#d7d9de);padding:6px;vertical-align:top}",
+  "th{font-weight:600}",
+
 ].join("\n");
 
 function elem(tag, text, className) {
@@ -149,7 +205,12 @@ class AnalyticsCard extends HTMLElement {
     this.meter.hidden = true;
     this.hint = elem("div", undefined, "hint");
     this.graphSlot = elem("div", undefined, "graph");
-    this.body.append(this.header, this.image, this.list, this.meter, this.graphSlot, this.hint);
+    this.details = elem("details");
+    this.details.hidden = true;
+    this.detailTitle = elem("summary");
+    this.detailContent = elem("div");
+    this.details.append(this.detailTitle,this.detailContent);
+    this.body.append(this.header, this.image, this.list, this.meter, this.graphSlot, this.hint, this.details);
     shell.append(this.body);
     root.append(elem("style", css + "\n[hidden]{display:none!important}"), shell);
   }
@@ -205,8 +266,8 @@ class AnalyticsCard extends HTMLElement {
   resolved() {
     const c = this.config;
     const kind = this.constructor.kind;
-    if (!c || Object.keys(DEFINITIONS[kind].fields).some(key => c[key])) return c;
-    return { ...c, ...autoEntities(this._hass, kind) };
+    if (!c || Object.keys(DEFINITIONS[kind].fields).some(key => key !== "trip_history" && c[key])) return c;
+    return { ...c, ...autoEntities(this._hass, kind), ...(c.trip_history ? { trip_history:c.trip_history } : {}) };
   }
 
   syncGraph() {
@@ -283,7 +344,11 @@ class AnalyticsCard extends HTMLElement {
     let format;
     try { format = new Intl.NumberFormat(lang, { maximumFractionDigits: 2 }); }
     catch { format = new Intl.NumberFormat("en", { maximumFractionDigits: 2 }); }
-    const key = JSON.stringify([metrics, message, lang]);
+    const tz = hass?.config?.time_zone;
+    const rangeAttrs = kind === "vehicle" && c.range ? hass?.states?.[c.range]?.attributes : null;
+    const trips = c.trip_history ? readTripHistory(hass,c.trip_history) : [];
+    const comparison = kind === "energy" ? compareTemperatures(trips) : [];
+    const key = JSON.stringify([metrics, message, lang, tz, rangeAttrs, trips, c.range, c.trip_history]);
     if (key === this.lastRender) return;
     this.lastRender = key;
     this.list.replaceChildren(...metrics.map(([label, m]) => {
@@ -295,7 +360,103 @@ class AnalyticsCard extends HTMLElement {
     this.list.hidden = !metrics.length;
     this.hint.textContent = message;
     this.hint.hidden = !message;
+    this.renderDetails(kind, rangeAttrs, trips, comparison, c, format, lang, tz);
   }
+
+  renderDetails(kind, rangeAttrs, trips, stats, config, format, lang, tz) {
+    const addUnit = (raw, unit) => {
+      const n = numberOf(raw);
+      return n === null ? "—" : format.format(n) + " " + unit;
+    };
+    this.details.hidden = kind === "vehicle" ? !config.range : !config.trip_history;
+    if (this.details.hidden) return;
+    if (kind === "vehicle") {
+      this.detailTitle.textContent = "Why this range?";
+      const basis = RANGE_BASIS[rangeAttrs?.range_basis];
+      const details = [];
+      if (basis) {
+        details.push(["Estimate based on", basis], ["Equivalent range at 100%", addUnit(rangeAttrs.full_range,"km")]);
+        const samples = numberOf(rangeAttrs.learned_ranges);
+        if (samples !== null && (samples > 0 || rangeAttrs.range_basis.startsWith("learned"))) {
+          details.push(["Learning samples", format.format(samples)]);
+        }
+        const similar = numberOf(rangeAttrs.comparable_temperature_samples);
+        if (rangeAttrs.range_basis === "learned_temperature" && similar !== null) {
+          details.push(["Similar-temperature samples", format.format(similar)]);
+        }
+        if (numberOf(rangeAttrs.outside_temperature_c) !== null) {
+          details.push(["Outdoor temperature", addUnit(rangeAttrs.outside_temperature_c, "°C")]);
+        }
+        const vehicle = numberOf(rangeAttrs.factory_range);
+        if (vehicle !== null && vehicle >= 0) details.push(["Vehicle-reported range", addUnit(vehicle,"km")]);
+        const socUpdate = dateText(rangeAttrs.soc_updated,lang,tz);
+        const odoUpdate = dateText(rangeAttrs.odometer_updated,lang,tz);
+        if (socUpdate) details.push(["Battery reading last changed in HA", socUpdate]);
+        if (odoUpdate) details.push(["Odometer reading last changed in HA", odoUpdate]);
+      }
+      if (!details.length) {
+        this.detailContent.replaceChildren(elem("p","This range comes from the selected sensor. Estimate details are available with the EV Analytics range sensor.","hint"));
+        return;
+      }
+      const dl = elem("dl");
+      for (const [label, value] of details) dl.append(elem("dt",label),elem("dd",value));
+      this.detailContent.replaceChildren(dl,elem("p","Timestamps show Home Assistant state changes, not when the vehicle last responded.","hint"));
+      return;
+    }
+    if (kind === "trip") {
+      this.detailTitle.textContent = "Trip log";
+      if (!trips.length) {
+        this.detailContent.replaceChildren(elem("p","No completed trips saved yet. New trips appear after the late odometer correction window.","hint"));
+        return;
+      }
+      const rows = trips.slice(0,12).map(t => [
+        dateText(t.end,lang,tz) ?? "—", addUnit(t.km,"km"), addUnit(t.min,"min"), addUnit(t.temp,"°C"),
+        t.kwh === null ? "—" : format.format(t.kwh/t.km*100)
+      ]);
+      this.detailContent.replaceChildren(
+        this.makeTable(["Ended","Distance","Duration","Outdoor","Est. kWh/100 km"],rows),
+        elem("p",trips.length > 12 ? "Showing the latest 12 trips. The local log keeps up to 40; no location or route is recorded."
+          : "Energy is estimated from battery percentage; a dash means insufficient data. No location or route is recorded.","hint"),
+      );
+      return;
+    }
+    this.detailTitle.textContent = "Cold vs warm trips";
+    const note = elem("p","Cold ≤5 °C; warm ≥15 °C. Compares measured distance bands, not identical routes or driving conditions.","hint");
+    if (!stats.length) {
+      this.detailContent.replaceChildren(note,elem("p","Need at least three cold and three warm trips with temperature and energy estimates in the same distance band.","hint"));
+      return;
+    }
+    this.detailContent.replaceChildren(
+      this.makeTable(["Distance band","Cold est. kWh/100 km","Warm est. kWh/100 km"],stats.map(s => [
+        format.format(s.low) + "–<" + format.format(s.high) + " km",
+        format.format(s.cold) + " (" + s.coldCount + " trips)",
+        format.format(s.warm) + " (" + s.warmCount + " trips)",
+      ])), note,
+    );
+  }
+
+  makeTable(headers, rows) {
+    const region = elem("div", undefined, "table-wrap");
+    const table = elem("table");
+    const heading = elem("tr");
+    for (const label of headers) {
+      const th = elem("th",label);
+      th.setAttribute("scope","col");
+      heading.append(th);
+    }
+    const thead = elem("thead");
+    const tbody = elem("tbody");
+    thead.append(heading);
+    table.append(thead,tbody);
+    for (const row of rows) {
+      const tr = elem("tr");
+      for (const cell of row) tr.append(elem("td",cell));
+      tbody.append(tr);
+    }
+    region.append(table);
+    return region;
+  }
+
 }
 
 export function registerCards(registry = window.customElements) {

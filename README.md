@@ -30,6 +30,14 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 - Trips and the range reference survive restarts. Historical trips from the old helpers are not imported. For a first setup there's no known charge reference for learning until you record a charge or the integration detects one.
 - Energy estimates use the whole-trip drop in battery percentage times usable capacity; precision is limited by the vehicle's SoC steps and reporting lag. A zero or missing drop does **not** count as zero energy. The cumulative sensor only adds trips with a usable estimate, so it will undercount total energy if telemetry misses trips. It is not wallbox energy or a billing meter. Charging Analytics and Battery Health are intentionally not included.
 
+### Expandable card details
+
+- **Vehicle Overview → Why this range?** shows the estimate's source, equivalent full-battery range, applicable sample counts, outdoor temperature, and the vehicle-reported range if configured. The timestamps are when the battery and odometer states last changed in Home Assistant. They are not guaranteed vehicle transmission timestamps.
+- **Trip Analytics → Trip log** shows up to 12 recent completed trips with end time, distance, duration, outdoor temperature and estimated consumption, when available. Up to 40 trips are kept in the integration's local store, with **no GPS data or route history**. The trip list is excluded from long-term Recorder attributes. The log allows a short window for late odometer data; existing trips from before the update are not backfilled.
+- **Energy Statistics → Cold vs warm trips** compares total estimated kWh divided by total distance within the same distance band. It requires at least three cold trips (≤5 °C) and three warm trips (≥15 °C) in that band, with valid temperature and estimated energy. The comparison does not account for speed, exact route or driving style.
+
+With one automatically mapped vehicle, the details use its sensors automatically. If you've assigned card entities manually, select the EV Analytics range sensor for the first panel and its **Trip history** sensor in the other two cards.
+
 ### Range learning and outdoor temperature
 
 The fallback uses driving since the last recognised charge: **full-charge range = 100 × kilometres driven ÷ battery percentage points spent**. Multiply that figure by the current battery percentage divided by 100. For example, 60 km using 20 points implies 300 km at full charge, or 120 km at 40%. A new sample requires at least 20 km and 5 points, and the implied full range must be 150–500 km. Until it has a valid sample, EV Analytics keeps the last plausible estimate or uses the configured starting value (304 km for the BYD defaults).

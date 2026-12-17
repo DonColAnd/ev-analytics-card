@@ -13,7 +13,7 @@ const registry = new Map();
 globalThis.HTMLElement = Element;
 globalThis.document = { createElement: () => new Element() };
 globalThis.window = { customElements: { get: k => registry.get(k), define: (k,v) => registry.set(k,v) } };
-const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
+const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities, readTripHistory, compareTemperatures } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
 const state = (state, unit_of_measurement, state_class) => ({state, attributes:{unit_of_measurement,state_class}});
 const trip = { distance: "sensor.distance", energy: "sensor.energy", price_per_kwh: .30 };
 const hass = { language:"en", states: {"sensor.distance":state("20","km"),"sensor.energy":state("3600","Wh"),"sensor.soc":state("78","%")} };
@@ -115,4 +115,48 @@ test("cards bind automatically for one integration vehicle; two vehicles require
   assert.match(text(card.list),/78 %/);
   const two={states:{...source.states,"sensor.ev_battery_other":{...one,attributes:{...one.attributes,ev_analytics_vehicle:"car2"}}}};
   assert.deepEqual(autoEntities(two,"vehicle"),{});
+});
+
+test("range explanation is collapsed by default and stays open across state updates", () => {
+  const Vehicle=registry.get("ev-vehicle-overview");
+  const card=new Vehicle();
+  card.setConfig({range:"sensor.range"});
+  const src={state:"120",attributes:{unit_of_measurement:"km",range_basis:"learned_temperature",
+    full_range:300,learned_ranges:8,comparable_temperature_samples:3,outside_temperature_c:0,
+    factory_range:145,soc_updated:"2026-12-17T17:00:00Z"}};
+  card.hass={...hass, states:{"sensor.range":src}};
+  assert.equal(card.detailTitle.textContent,"Why this range?");
+  assert.notEqual(card.details.open,true);
+  assert.match(text(card.detailContent),/similar temperatures/);
+  assert.match(text(card.detailContent),/145 km/);
+  assert.match(text(card.detailContent),/0 °C/);
+  card.details.open=true;
+  card.hass={...hass, states:{"sensor.range":{...src,state:"121"}}};
+  assert.equal(card.details.open,true);
+});
+test("temperature comparison needs three trips of each temperature in the same distance band", () => {
+  const cold={km:22,kwh:5,temp:3};
+  const warm={km:24,kwh:4,temp:18};
+  assert.deepEqual(compareTemperatures([cold,cold,cold,warm,warm,{...warm,km:55}]),[]);
+  const result=compareTemperatures([cold,{...cold,km:29},cold,warm,warm,warm,{...warm,temp:null}]);
+  assert.equal(result.length,1);
+  assert.equal(result[0].coldCount,3);
+  assert.equal(result[0].warmCount,3);
+  assert.ok(Math.abs(result[0].cold-100*15/73)<1e-10);
+  assert.ok(Math.abs(result[0].warm-100*12/72)<1e-10);
+});
+test("trip log shows missing energy as missing, not zero consumption", () => {
+  const journal={state:"2",attributes:{trips:[{end:1797526800,km:14,min:25,temp_c:0,kwh:null},{end:1797526801,km:20,min:30,temp_c:18,kwh:4}]}};
+  const source={...hass,states:{...hass.states,"sensor.trips":journal}};
+  const trips=readTripHistory(source,"sensor.trips");
+  assert.equal(trips[0].km,20);
+  assert.equal(trips[1].temp,0);
+  assert.equal(trips[1].kwh,null);
+  const card=new (registry.get("ev-trip-analytics"))();
+  card.setConfig({trip_history:"sensor.trips"});
+  card.hass=source;
+  assert.equal(card.detailTitle.textContent,"Trip log");
+  assert.match(text(card.detailContent),/0 °C/);
+  assert.match(text(card.detailContent),/—/);
+  assert.match(text(card.detailContent),/Est. kWh\/100 km/);
 });

@@ -52,7 +52,7 @@ async def main():
             assert values()["range"] == "225", values()
             form = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
             assert form["type"] is FlowResultType.FORM and form["step_id"] == "reconfigure", form
-            print("HA runtime: three setup screens, config entry, eight sensors, live inputs, manual charging reference and reconfiguration verified.")
+            print("HA runtime: three setup screens, config entry, sensor states, live inputs, manual charging reference and reconfiguration verified.")
 
             # Register synthetic sources under one device. Never connect to a real car.
             from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -181,6 +181,35 @@ async def main():
             hass.states.async_set("sensor.smoke_outdoor","unavailable",{"unit_of_measurement":"°C"})
             await ready(lambda: runtime.values["range_basis"]=="learned")
             print("HA runtime: external Fahrenheit/Celsius sensor, temperature adaptation, and missing-temperature fallback verified.")
+
+            # Simulate one completed trip and a late odometer report on the isolated HA instance.
+            hass.states.async_set("sensor.smoke_outdoor","4",{"unit_of_measurement":"°C"})
+            hass.states.async_set(ignition,"on")
+            await ready(lambda: runtime.tracker.trip_start_at is not None)
+            hass.states.async_set("sensor.smoke_odometer","764",{"unit_of_measurement":"km"})
+            hass.states.async_set("sensor.smoke_soc","68",{"unit_of_measurement":"%"})
+            hass.states.async_set(ignition,"off")
+            await ready(lambda: runtime.tracker.off_since is not None)
+            runtime.tracker.off_since -= 310
+            runtime.refresh()
+            assert runtime.learner.pending is not None
+            hass.states.async_set("sensor.smoke_odometer","767",{"unit_of_measurement":"km"})
+            await ready(lambda: runtime.learner.pending["km"]==27)
+            runtime.learner.pending["until"] = 0
+            runtime.refresh()
+            def reports():
+                return {s.attributes["ev_analytics_key"]: s for s in hass.states.async_all("sensor")
+                        if s.attributes.get("ev_analytics_vehicle")==entry.entry_id}
+            await ready(lambda: reports()["trip_history"].state=="1")
+            trip=reports()["trip_history"].attributes["trips"][0]
+            assert set(trip)=={"end","km","min","kwh","temp_c"} and trip["km"]==27 and trip["temp_c"]==4,trip
+            assert trip["kwh"]>0
+            assert reports()["range"].attributes["soc_updated"] and reports()["range"].attributes["odometer_updated"]
+            await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            assert reports()["trip_history"].attributes["trips"][0]["km"]==27
+            print("HA runtime: trip log, delayed odometer correction, local persistence across reload, and range input timestamps verified.")
+
 
 
 

@@ -9,10 +9,10 @@ window.loadCardHelpers = async () => ({createCardElement() { const el=document.c
 const sensor=(state,unit_of_measurement,state_class)=>({state:String(state),attributes:{unit_of_measurement,state_class}});
 const demo = [
   ["ev-vehicle-overview",{name:"BYD Atto 3 EVO",soc:"sensor.battery",range:"sensor.range",odometer:"sensor.odometer"}],
-  ["ev-trip-analytics",{distance:"sensor.distance",energy:"sensor.trip_energy",price_per_kwh:0.30}],
-  ["ev-energy-statistics",{driving_energy_total:"sensor.driving_total",period_energy:"sensor.week_energy",period:"week"}],
+  ["ev-trip-analytics",{distance:"sensor.distance",energy:"sensor.trip_energy",price_per_kwh:0.30,trip_history:"sensor.trip_log"}],
+  ["ev-energy-statistics",{driving_energy_total:"sensor.driving_total",period_energy:"sensor.week_energy",period:"week",trip_history:"sensor.trip_log"}],
 ];
-const hass={language:"en",states:{"sensor.battery":sensor(78,"%"),"sensor.range":sensor(212,"km"),"sensor.odometer":sensor(1250,"km"),
-  "sensor.distance":sensor(21,"km"),"sensor.trip_energy":sensor(4.2,"kWh"),"sensor.driving_total":sensor(256,"kWh","total_increasing"),"sensor.week_energy":sensor(18.9,"kWh")}};
+const hass={language:"en",states:{"sensor.battery":sensor(78,"%"),"sensor.range":{state:"212",attributes:{unit_of_measurement:"km",range_basis:"learned_temperature",full_range:272,learned_ranges:8,comparable_temperature_samples:3,outside_temperature_c:4,factory_range:225}},"sensor.odometer":sensor(1250,"km"),
+  "sensor.distance":sensor(21,"km"),"sensor.trip_energy":sensor(4.2,"kWh"),"sensor.driving_total":sensor(256,"kWh","total_increasing"),"sensor.week_energy":sensor(18.9,"kWh"),"sensor.trip_log":{state:"6",attributes:{trips:[3,4,2,18,19,21].map((temp_c,i)=>({end:1797500000+i*86400,km:21+i,min:26+i,temp_c,kwh:i<3?5:3.8}))}}}};
 for (const [type,cfg] of demo){const card=document.createElement(type);card.setConfig(cfg);card.hass=hass;document.querySelector("#cards").append(card);}
 </script></html>

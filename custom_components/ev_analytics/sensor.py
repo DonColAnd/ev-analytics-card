@@ -12,6 +12,7 @@ SENSORS = {
     "since_charge": ("Distance since last charge", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
     "trip_distance": ("Last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
     "trip_energy": ("Last trip energy estimate", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
+    "trip_history": ("Trip history", None, None, None),
     "trip_duration": ("Last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, SensorStateClass.MEASUREMENT),
     "driving_energy": ("Estimated driving energy total", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
 }
@@ -28,6 +29,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class EVSensor(SensorEntity):
     _attr_should_poll = False
     _attr_has_entity_name = True
+    _unrecorded_attributes = frozenset({"trips"})
 
     def __init__(self, runtime, key, description):
         self.runtime, self.key = runtime, key
@@ -56,9 +58,11 @@ class EVSensor(SensorEntity):
         if self.key == "range":
             for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc",
                       "range_basis", "last_charge_full_range", "learned_ranges",
-                      "comparable_temperature_samples", "outside_temperature_c"):
+                      "comparable_temperature_samples", "outside_temperature_c", "odometer_updated", "soc_updated"):
                 attrs[k] = v.get(k)
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
+        if self.key == "trip_history":
+            attrs["trips"] = v.get("trips", [])
         if self.key == "polling_profile":
             for k in ("poll_target_telemetry", "poll_target_gps", "poll_phone_connected"):
                 attrs[k] = v.get(k)

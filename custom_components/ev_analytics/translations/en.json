@@ -140,6 +140,9 @@
       },
       "polling_profile": {
         "name": "Smart polling profile"
+      },
+      "trip_history": {
+        "name": "Trip history"
       }
     }
   }
