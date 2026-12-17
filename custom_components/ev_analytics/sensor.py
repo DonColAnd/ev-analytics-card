@@ -1,6 +1,6 @@
 """Expose calculated values as ordinary Home Assistant sensors."""
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
-from homeassistant.const import PERCENTAGE, UnitOfEnergy, UnitOfLength, UnitOfTime
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfEnergy, UnitOfLength, UnitOfTime
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import DOMAIN
@@ -18,7 +18,11 @@ SENSORS = {
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
-    async_add_entities(EVSensor(entry.runtime_data, key, description) for key, description in SENSORS.items())
+    runtime = entry.runtime_data
+    values = dict(SENSORS)
+    if runtime.poller is not None:
+        values["polling_profile"] = ("Smart polling profile", None, None, None)
+    async_add_entities(EVSensor(runtime, key, description) for key, description in values.items())
 
 
 class EVSensor(SensorEntity):
@@ -33,6 +37,8 @@ class EVSensor(SensorEntity):
         (fallback_name, self._attr_native_unit_of_measurement, self._attr_device_class,
          self._attr_state_class) = description
         self._attr_name = fallback_name
+        if key == "polling_profile":
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
         self._attr_device_info = DeviceInfo(identifiers={(DOMAIN, entry.entry_id)}, name=entry.title)
 
     @property
@@ -51,6 +57,9 @@ class EVSensor(SensorEntity):
             for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc"):
                 attrs[k] = v.get(k)
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
+        if self.key == "polling_profile":
+            for k in ("poll_target_telemetry", "poll_target_gps", "poll_phone_connected"):
+                attrs[k] = v.get(k)
         if self.key in ("trip_energy", "driving_energy"):
             attrs["estimate_method"] = "battery_percentage_delta"
         return attrs

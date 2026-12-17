@@ -2,8 +2,8 @@
   "config": {
     "step": {
       "user": {
-        "title": "1 of 3 · Vehicle",
-        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login or change your polling.",
+        "title": "Vehicle",
+        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login.",
         "data": {
           "name": "Vehicle name",
           "odometer": "Odometer",
@@ -17,8 +17,8 @@
         }
       },
       "reconfigure": {
-        "title": "1 of 3 · Vehicle",
-        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login or change your polling.",
+        "title": "Vehicle",
+        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login.",
         "data": {
           "name": "Vehicle name",
           "odometer": "Odometer",
@@ -32,7 +32,7 @@
         }
       },
       "optional": {
-        "title": "2 of 3 · Optional signals",
+        "title": "Optional signals",
         "description": "Skip this step if you only have the three basic entities. A battery percentage increase still detects charging away from home.",
         "data": {
           "charging": "Vehicle charging",
@@ -42,19 +42,48 @@
           "evcc_charging": "EVCC charging",
           "evcc_connected": "EVCC cable connected",
           "evcc_vehicle": "EVCC selected vehicle",
-          "evcc_vehicle_value": "Exact EVCC state for this EV"
+          "evcc_vehicle_value": "Exact EVCC state for this EV",
+          "poll_mode": "Smart Polling",
+          "poll_layout": "Polling source type"
         },
         "data_description": {
           "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
-          "evcc_vehicle_value": "Copy the actual state from Home Assistant's developer tools, not the dashboard label."
+          "evcc_vehicle_value": "Copy the actual state from Home Assistant's developer tools, not the dashboard label.",
+          "poll_mode": "Off stays read-only. Preview shows target intervals without changing them. Control changes the selected interval entities.",
+          "poll_layout": "Use separate telemetry and GPS for BYD, or one writable Number entity for other vehicle integrations. Leave polling off for push-only sources."
         }
       },
       "calibration": {
-        "title": "3 of 3 · Range calibration",
+        "title": "Range calibration",
         "description": "Defaults reproduce the current BYD setup. The starting estimate is used until a plausible driving sample is available.",
         "data": {
           "capacity": "Usable battery capacity",
           "fallback": "Starting range at 100%"
+        }
+      },
+      "polling": {
+        "title": "Smart polling setup",
+        "description": "Use Preview to check your settings before disabling your previous polling automation. Times in this form are in seconds.",
+        "data": {
+          "poll_phones": "Phone Wi-Fi / SSID sensors",
+          "poll_ssid": "Exact name of the car Wi-Fi network",
+          "poll_telemetry": "BYD telemetry polling interval",
+          "poll_gps": "BYD GPS polling interval",
+          "poll_lock": "Vehicle lock status (optional)",
+          "poll_lock_state": "How to read the lock state",
+          "poll_fast": "Active interval",
+          "poll_idle": "Standby interval",
+          "poll_tail": "Maximum time after the last phone disconnects",
+          "poll_exclusive": "I have disabled other automations that control these polling intervals",
+          "poll_single": "Vehicle polling interval"
+        },
+        "data_description": {
+          "poll_phones": "Optional. Select raw Wi-Fi/SSID sensors and set the exact car network, or leave both fields blank to use only vehicle readiness.",
+          "poll_lock": "If no lock sensor is selected, the grace period always ends at the timeout.",
+          "poll_exclusive": "Preview does not make changes. Enabling Control is the only mode that changes polling settings.",
+          "poll_idle": "Four hours (14,400 seconds) matches the original BYD setup.",
+          "poll_fast": "Defaults to 60 seconds. Keep within the limits of your vehicle source.",
+          "poll_lock_state": "Automatic uses locked for a lock entity or off for a binary sensor with device class lock."
         }
       }
     },
@@ -63,7 +92,15 @@
       "different_entities": "Choose a separate sensor for the battery level.",
       "duplicate": "This odometer is already configured.",
       "evcc_vehicle_pair": "Provide both the EVCC vehicle entity and its exact state for this car, or leave both blank.",
-      "evcc_car_identity": "Add the vehicle charging signal or EVCC vehicle mapping so another car cannot reset your range."
+      "evcc_car_identity": "Add the vehicle charging signal or EVCC vehicle mapping so another car cannot reset your range.",
+      "whole_seconds": "Use whole seconds for each polling interval.",
+      "idle_not_slower": "Standby interval must be longer than the active interval.",
+      "disable_old_polling": "Disable the previous polling automation and confirm before enabling control.",
+      "duplicate_polling_controls": "Another EV Analytics entry already controls one of these interval entities.",
+      "invalid_byd_device": "Select the telemetry and GPS interval entities from the same BYD device as the vehicle-ready sensor.",
+      "wifi_pair": "Set both the car Wi-Fi name and the phone sensors, or leave both blank.",
+      "invalid_single_device": "Choose an enabled polling Number entity for this vehicle.",
+      "unsupported_interval": "This number entity does not support the interval. Check its unit, minimum, maximum, and step."
     },
     "abort": {
       "reconfigure_successful": "Vehicle setup updated."
@@ -94,6 +131,9 @@
       },
       "driving_energy": {
         "name": "Geschätzte Fahrenergie gesamt"
+      },
+      "polling_profile": {
+        "name": "Intelligentes Abfrageprofil"
       }
     }
   }

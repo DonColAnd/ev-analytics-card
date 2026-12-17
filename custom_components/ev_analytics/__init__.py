@@ -1,4 +1,4 @@
-"""EV Analytics observes existing entities; it never sends commands to the vehicle."""
+"""EV Analytics sensors and optional BYD telemetry polling."""
 from dataclasses import asdict
 from datetime import timedelta
 from pathlib import Path
@@ -17,6 +17,8 @@ from .const import (
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SIGNALS, SOC,
 )
 from .tracker import Tracker, valid
+from .polling import PollingController
+from .polling_policy import POLL_ENABLED, POLL_MODE
 
 PLATFORMS = [Platform.SENSOR]
 CARD_URL = "/ev_analytics/ev-analytics-card.js"
@@ -30,6 +32,7 @@ class Runtime:
         self.store = store
         self.tracker = tracker
         self.values = {}
+        self.poller = PollingController(self) if self.data.get(POLL_MODE) in POLL_ENABLED else None
         self.signal = f"{DOMAIN}_update_{entry.entry_id}"
 
     def state(self, name):
@@ -70,7 +73,8 @@ class Runtime:
         before = asdict(self.tracker)
         values = self.tracker.observe(
             now=dt_util.utcnow().timestamp(), km=km, soc=soc, ignition=self.switch(IGNITION),
-            phone=self.switch(PHONE), charging=self.switch(CHARGING),
+            phone=self.switch(PHONE) is True or (self.poller is not None and self.poller.phone() is True),
+            charging=self.switch(CHARGING),
             wall_charging=self.switch(EVCC_CHARGING), wall_connected=self.switch(EVCC_CONNECTED),
             plug=self.switch(PLUG), wall_for_vehicle=wall_for_vehicle,
         )
@@ -78,6 +82,8 @@ class Runtime:
                       full_range=self.tracker.full_range or self.tracker.fallback_km,
                       uses_fallback=self.tracker.full_range is None,
                       charge_reference_km=self.tracker.ref_km, charge_reference_soc=self.tracker.ref_soc)
+        if self.poller is not None:
+            values.update(self.poller.diagnostics())
         if before != asdict(self.tracker):
             self.store.async_delay_save(self.snapshot, 3)
         if values != self.values:
@@ -137,6 +143,8 @@ async def async_setup_entry(hass, entry):
     entries = {entry.data[k] for k in SIGNALS if entry.data.get(k)}
     entry.async_on_unload(async_track_state_change_event(hass, entries, runtime.refresh))
     entry.async_on_unload(async_track_time_interval(hass, runtime.refresh, timedelta(seconds=30)))
+    if runtime.poller is not None:
+        runtime.poller.start()
     return True
 
 
@@ -145,5 +153,7 @@ async def async_unload_entry(hass, entry):
         return False
     runtime = hass.data[DOMAIN].pop(entry.entry_id, None)
     if runtime:
+        if runtime.poller is not None:
+            await runtime.poller.stop()
         await runtime.store.async_save(runtime.snapshot())
     return True

@@ -6,10 +6,26 @@ from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC,
 )
+from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
+from .polling_policy import (
+    POLL_ENABLED, POLL_EXCLUSIVE, POLL_FAST, POLL_GPS, POLL_IDLE, POLL_LOCK,
+    POLL_LOCK_STATE, POLL_MODE, POLL_PHONES, POLL_SSID, POLL_TAIL, POLL_TELEMETRY,
+    POLL_LAYOUT, POLL_SINGLE,
+)
 
 
 def entity(*domains):
     return selector.EntitySelector(selector.EntitySelectorConfig(domain=list(domains)))
+
+def entity_multiple(*domains):
+    return selector.EntitySelector(selector.EntitySelectorConfig(domain=list(domains), multiple=True))
+
+
+def select(*options):
+    return selector.SelectSelector(selector.SelectSelectorConfig(
+        options=[selector.SelectOptionDict(value=value, label=label) for value, label in options],
+        mode=selector.SelectSelectorMode.DROPDOWN,
+    ))
 
 
 def numeric(low, high, step, unit):
@@ -33,10 +49,25 @@ OPTIONAL = {
     vol.Optional(EVCC_CONNECTED): entity("binary_sensor"),
     vol.Optional(EVCC_VEHICLE): entity("select", "sensor", "input_select"),
     vol.Optional(EVCC_VALUE): selector.TextSelector(),
+    vol.Required(POLL_MODE, default="off"): select(("off", "Off"), ("preview", "Preview only (no vehicle calls)"), ("control", "Control polling")),
+    vol.Required(POLL_LAYOUT, default="byd"): select(("byd", "BYD: separate telemetry and GPS"), ("single", "Single polling interval")),
 }
 CALIBRATION = {
     vol.Required(CAPACITY, default=74.8): numeric(1, 200, 0.1, "kWh"),
     vol.Required(FALLBACK, default=304): numeric(150, 500, 1, "km"),
+}
+POLLING = {
+    vol.Optional(POLL_PHONES): entity_multiple("sensor"),
+    vol.Optional(POLL_SSID): selector.TextSelector(),
+    vol.Optional(POLL_LOCK): entity("binary_sensor", "lock"),
+    vol.Required(POLL_LOCK_STATE, default="auto"): select(
+        ("auto", "Automatic (lock entity or lock device class)"),
+        ("off", "Locked when the binary sensor is off"),
+        ("on", "Locked when the binary sensor is on"),
+    ),
+    vol.Required(POLL_FAST, default=60): numeric(60, 900, 1, "s"),
+    vol.Required(POLL_IDLE, default=14400): numeric(900, 86400, 1, "s"),
+    vol.Required(POLL_TAIL, default=300): numeric(0, 300, 1, "s"),
 }
 
 
@@ -83,7 +114,56 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if EVCC_CHARGING in data and EVCC_VEHICLE not in data and CHARGING not in data:
             return self._form("optional", OPTIONAL, {"base": "evcc_car_identity"}, user_input)
         self._draft.update(data)
+        if data.get(POLL_MODE) in POLL_ENABLED:
+            self._draft.setdefault(POLL_LAYOUT, "byd")
+            return await self.async_step_polling()
+        self._draft[POLL_MODE] = "off"
         return await self.async_step_calibration()
+
+    async def async_step_polling(self, user_input=None):
+        controlling = self._draft[POLL_MODE] == "control"
+        layout = self._draft[POLL_LAYOUT]
+        if layout == "byd":
+            schema = {vol.Required(POLL_TELEMETRY): entity("number"), vol.Required(POLL_GPS): entity("number"), **POLLING}
+        else:
+            schema = {vol.Required(POLL_SINGLE): entity("number"), **POLLING}
+        if controlling:
+            schema[vol.Required(POLL_EXCLUSIVE, default=False)] = selector.BooleanSelector()
+        if user_input is None:
+            return self._form("polling", schema)
+        chosen = dict(user_input)
+        chosen[POLL_SSID] = chosen.get(POLL_SSID, "").strip()
+        chosen[POLL_PHONES] = list(dict.fromkeys(chosen.get(POLL_PHONES, [])))
+        if bool(chosen[POLL_SSID]) != bool(chosen[POLL_PHONES]):
+            missing = POLL_SSID if chosen[POLL_PHONES] else POLL_PHONES
+            return self._form("polling", schema, {missing: "wifi_pair"}, user_input)
+        if layout == "byd" and chosen[POLL_TELEMETRY] == chosen[POLL_GPS]:
+            return self._form("polling", schema, {POLL_GPS: "different_entities"}, user_input)
+        if any(int(chosen[k]) != chosen[k] for k in (POLL_FAST, POLL_IDLE, POLL_TAIL)):
+            return self._form("polling", schema, {"base": "whole_seconds"}, user_input)
+        if chosen[POLL_IDLE] <= chosen[POLL_FAST]:
+            return self._form("polling", schema, {POLL_IDLE: "idle_not_slower"}, user_input)
+        if controlling and not chosen.pop(POLL_EXCLUSIVE, False):
+            return self._form("polling", schema, {POLL_EXCLUSIVE: "disable_old_polling"}, user_input)
+        merged = {**self._draft, **chosen}
+        targets = set(interval_targets(merged))
+        if controlling and any(
+            e.data.get(POLL_MODE) == "control" and targets.intersection(interval_targets(e.data)) and (self.source != "reconfigure" or e.entry_id != self._existing.entry_id)
+            for e in self._async_current_entries()
+        ):
+            return self._form("polling", schema, {"base": "duplicate_polling_controls"}, user_input)
+        if not polling_target(self.hass, merged):
+            return self._form("polling", schema, {"base": "invalid_byd_device" if layout == "byd" else "invalid_single_device"}, user_input)
+        for field in ((POLL_TELEMETRY,POLL_GPS) if layout == "byd" else (POLL_SINGLE,)):
+            state = self.hass.states.get(chosen[field])
+            if state is not None and state.state not in ("unknown", "unavailable"):
+                for key in (POLL_FAST, POLL_IDLE):
+                    value = _number_in_source_unit(state, chosen[key])
+                    if value is None or not _supports(state, value):
+                        return self._form("polling", schema, {key: "unsupported_interval"}, user_input)
+        self._draft.update(chosen)
+        return await self.async_step_calibration()
+
 
     async def async_step_calibration(self, user_input=None):
         if user_input is None:

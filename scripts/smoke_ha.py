@@ -53,6 +53,114 @@ async def main():
             form = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
             assert form["type"] is FlowResultType.FORM and form["step_id"] == "reconfigure", form
             print("HA runtime: three setup screens, config entry, eight sensors, live inputs, manual charging reference and reconfiguration verified.")
+
+            # Register synthetic sources under one device. Never connect to a real car.
+            from homeassistant.helpers import device_registry as dr, entity_registry as er
+            device = dr.async_get(hass).async_get_or_create(
+                config_entry_id=entry.entry_id, identifiers={("byd_vehicle", "smoke-test")}
+            )
+            registry = er.async_get(hass)
+            def source(domain, name, state, attrs=None):
+                registered = registry.async_get_or_create(
+                    domain,"byd_vehicle",name,suggested_object_id=name,device_id=device.id,
+                    config_entry=entry,
+                )
+                hass.states.async_set(registered.entity_id,state,attrs or {})
+                return registered.entity_id
+            ignition = source("binary_sensor","test_byd_ignition","off")
+            lock = source("binary_sensor","test_byd_lock","on",{"device_class":"lock"})
+            number_attrs = {"min":60,"max":14400,"step":1,"unit_of_measurement":"s"}
+            telemetry = source("number","test_byd_telemetry","14400",number_attrs)
+            gps = source("number","test_byd_gps","14400",number_attrs)
+            hass.states.async_set("sensor.smoke_phone_ssid","Home")
+            calls = []
+            async def write_interval(call):
+                settings = call.data
+                eid = settings["entity_id"]
+                calls.append((eid, settings["value"]))
+                hass.states.async_set(eid,str(settings["value"]),number_attrs)
+            async def refresh_byd(call):
+                assert call.data["device_id"] == device.id
+                calls.append(call.service)
+            hass.services.async_register("number","set_value",write_interval)
+            hass.services.async_register("byd_vehicle","fetch_realtime",refresh_byd)
+            hass.services.async_register("byd_vehicle","fetch_gps",refresh_byd)
+            cfg = {"poll_phones":["sensor.smoke_phone_ssid"],"poll_ssid":"TEST-CAR",
+                   "poll_telemetry":telemetry,"poll_gps":gps,"poll_lock":lock}
+            async def set_mode(mode):
+                result = await flow.async_init(DOMAIN, context={"source":"reconfigure","entry_id":entry.entry_id})
+                fid = result["flow_id"]
+                result=await flow.async_configure(fid,{"name":"Test EV","odometer":"sensor.smoke_odometer",
+                                                        "soc":"sensor.smoke_soc","ignition":ignition})
+                result=await flow.async_configure(fid,{"poll_mode":mode})
+                assert result["step_id"]=="polling",result
+                result=await flow.async_configure(fid,cfg)
+                if mode=="control":
+                    assert result["step_id"]=="polling" and result["errors"]["poll_exclusive"]=="disable_old_polling",result
+                    result=await flow.async_configure(fid,{**cfg,"poll_exclusive":True})
+                assert result["step_id"]=="calibration",result
+                result=await flow.async_configure(fid,{"capacity":74.8,"fallback":304})
+                assert result["type"] is FlowResultType.ABORT and result["reason"]=="reconfigure_successful",result
+                await hass.async_block_till_done()
+            async def ready(predicate):
+                for _ in range(100):
+                    if predicate():
+                        return
+                    await asyncio.sleep(.02)
+                raise AssertionError((values(),calls))
+            await set_mode("preview")
+            hass.states.async_set("sensor.smoke_phone_ssid","TEST-CAR")
+            await ready(lambda: values().get("polling_profile")=="preview_active")
+            assert not calls, calls
+            hass.states.async_set("sensor.smoke_phone_ssid","Home")
+            await ready(lambda: values().get("polling_profile")=="preview_parking_grace")
+            hass.states.async_set(lock,"off",{"device_class":"lock"})
+            await ready(lambda: values().get("polling_profile")=="preview_idle")
+            assert not calls, calls
+            await set_mode("control")
+            hass.states.async_set("sensor.smoke_phone_ssid","TEST-CAR")
+            await ready(lambda: calls == [(telemetry,60),(gps,60),"fetch_realtime","fetch_gps"])
+            hass.states.async_set("sensor.smoke_phone_ssid","Home")
+            await ready(lambda: values().get("polling_profile")=="control_idle"
+                        and (telemetry,14400) in calls and (gps,14400) in calls)
+            print("HA runtime: read-only preview, control confirmation, real wizard, synthetic BYD interval writes and refresh calls verified.")
+
+            # Reconfigure with one number in minutes and custom intervals.
+            # No Wi-Fi mapping or BYD-only refresh action is needed in this mode.
+            generic_attrs={"min":1,"max":480,"step":1,"unit_of_measurement":"min"}
+            one=source("number","test_single_interval","240",generic_attrs)
+            async def write_generic(call):
+                settings=call.data
+                eid=settings["entity_id"]
+                calls.append((eid,settings["value"]))
+                attrs=generic_attrs if eid==one else number_attrs
+                hass.states.async_set(eid,str(settings["value"]),attrs)
+            hass.services.async_register("number","set_value",write_generic)
+            result=await flow.async_init(DOMAIN,context={"source":"reconfigure","entry_id":entry.entry_id})
+            fid=result["flow_id"]
+            await flow.async_configure(fid,{"name":"Test EV","odometer":"sensor.smoke_odometer",
+                                           "soc":"sensor.smoke_soc","ignition":ignition})
+            result=await flow.async_configure(fid,{"poll_mode":"control","poll_layout":"single"})
+            assert result["step_id"]=="polling",result
+            assert "poll_single" in {str(k) for k in result["data_schema"].schema},result
+            result=await flow.async_configure(fid,{"poll_single":one,"poll_fast":90,"poll_idle":7200,
+                                                  "poll_tail":120,"poll_exclusive":True})
+            assert result["errors"]["poll_fast"]=="unsupported_interval",result
+            result=await flow.async_configure(fid,{"poll_single":one,"poll_fast":120,"poll_idle":7200,
+                                                  "poll_tail":120,"poll_exclusive":True})
+            assert result["step_id"]=="calibration",result
+            result=await flow.async_configure(fid,{"capacity":74.8,"fallback":304})
+            assert result["reason"]=="reconfigure_successful",result
+            await ready(lambda: (one,120) in calls and values().get("polling_profile")=="control_idle")
+            calls.clear()
+            hass.states.async_set(ignition,"on")
+            await ready(lambda: calls==[(one,2)] and values().get("polling_profile")=="control_active")
+            hass.states.async_set(ignition,"off")
+            await ready(lambda: calls==[(one,2),(one,120)])
+            assert not any(isinstance(c,str) for c in calls)
+            print("HA runtime: single interval, minute conversion, custom values, rejected unsupported step and no BYD calls verified.")
+
+
         finally:
             await hass.async_stop(force=True)
 

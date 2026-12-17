@@ -1,6 +1,6 @@
 # EV Analytics for Home Assistant
 
-One **custom integration** with three bundled dashboard cards. It reads existing vehicle entities and calculates trips and realistic remaining range inside Home Assistant, even with no dashboard open. Initially modeled on the BYD Atto 3 EVO setup. It does not need your vehicle password, change polling, or control the car.
+One **custom integration** with three bundled dashboard cards. It reads existing vehicle entities and calculates trips and realistic remaining range inside Home Assistant, even with no dashboard open. Initially modeled on the BYD Atto 3 EVO setup. It does not need your vehicle password. Optional Smart Polling can adjust the telemetry schedule; the integration does not control driving, charging, or locks.
 
 ## Install from Marketplace
 
@@ -9,9 +9,9 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 ## Manual installation and setup
 
 1. Copy the full `custom_components/ev_analytics` directory to `/config/custom_components/ev_analytics` and restart Home Assistant. For a first check, use a test instance or leave the old automations intact.
-2. Go to **Settings → Devices & services → Add integration → EV Analytics**. Follow the three screens:
+2. Go to **Settings → Devices & services → Add integration → EV Analytics**. Follow the setup screens:
    - **Vehicle:** choose the **lifetime odometer**, **battery percentage**, and **vehicle on/ready** entities.
-   - **Optional signals:** choose BYD charging, cable, the factory range reading, an optional *car-specific* phone signal and/or EVCC. If EVCC also charges another car, select the EVCC vehicle entity and enter the actual state for the EV you are configuring. Leave optional fields blank if you do not have them.
+   - **Optional signals:** choose BYD charging, cable, the factory range reading, an optional *car-specific* phone signal and/or EVCC. If EVCC also charges another car, select the EVCC vehicle entity and enter the actual state for the EV you are configuring. Leave optional fields blank if you do not have them. Smart Polling is off by default; enabling Preview or Control adds a dedicated polling setup screen.
    - **Calibration:** confirm usable battery capacity and the starting estimate at 100%. The BYD defaults are 74.8 kWh and 304 km. Settings can be changed through **Reconfigure** on the integration entry.
 3. Refresh the browser. Add **EV Analytics: Vehicle Overview**, **Trip Analytics**, and **Energy Statistics** from the dashboard card picker. A single configured vehicle is picked up automatically if no sensor IDs are entered on the card. With several vehicles, map output sensors explicitly in each card. If an earlier manual dashboard resource was added for v0.1, remove that old resource before reloading so it cannot register stale card types first.
 
@@ -32,14 +32,31 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 
 ## BYD smart polling with a phone Wi-Fi trigger
 
-Smart polling runs in a **separate Home Assistant automation** for the BYD telemetry source. EV Analytics does not install that automation, change polling intervals, or request GPS. It reads the resulting vehicle entities and can use the same car-specific phone flag as an optional input for trip detection.
+Smart Polling is optional and disabled by default. **BYD Vehicle** uses separate telemetry and GPS controls; integrations with a single writable interval can use the single-interval mode below. It adjusts only the two selected BYD polling intervals and requests telemetry/GPS refreshes; it does not send lock, unlock, charging, or driving commands.
 
-1. Use each phone's Home Assistant Companion App Wi-Fi/SSID sensor to check whether it is connected to **this car's Wi-Fi network**. Combine the checks with **OR** into one template binary sensor. The first phone connecting turns the flag on; additional phones do not trigger another refresh. Ordinary Wi-Fi changes outside the car do not count.
-2. On the first connection, fetch telemetry and GPS immediately. While any tracked phone is connected or the BYD reports that it is on, poll both every **60 seconds**.
-3. When the last phone disconnects, fetch once immediately and keep the **60-second** polling for up to **5 minutes**, or until the BYD reports that it is locked, whichever comes first. The vehicle-on signal can keep polling active independently.
-4. When parked and idle, poll both every **4 hours**. If EVCC shows that this BYD is actively charging, keep **telemetry** at **60 seconds** even while parked; charging alone does not speed up GPS polling.
+### Set up built-in polling without YAML
 
-In **EV Analytics → Optional signals → Phone connected to this car**, select the **template binary sensor**, not the raw text-valued SSID sensors. Keep **Vehicle on / ready to drive** mapped as the primary signal, so trips do not depend solely on the phone connecting. Use your own car's SSID and entity IDs.
+1. Open **Settings → Devices & services → EV Analytics → Reconfigure** (or add the integration). Under **Optional signals → Smart Polling**, select **Preview** first and choose **BYD: separate telemetry and GPS**. No BYD calls or settings changes are made in Preview.
+2. Select your phones' **raw Wi-Fi/SSID sensors**, enter the **exact car Wi-Fi name**, and select **Telemetry polling interval** and **GPS polling interval** from the same BYD device as **Vehicle on / ready to drive**. Add the vehicle lock sensor if available. Automatic polarity treats a standard Home Assistant lock entity's `locked` state or a binary lock sensor's `off` state as locked. Choose explicit polarity for a generic binary sensor.
+3. Check EV Analytics' **Smart polling profile** diagnostic sensor and its interval attributes during a drive and after parking. For the built-in phone signal, leave **Phone connected to this car** blank unless you also want a separate, car-specific binary signal. Your selected raw SSID sensors are combined automatically.
+4. When preview matches what you expect, **disable your previous polling automation**, then select **Control** and confirm that no other automation controls those same intervals. To revert, select **Off**, check the BYD intervals, and re-enable the old automation. On a normal reload/removal, EV Analytics attempts to restore interval values it changed, but does not overwrite values another controller changed in the meantime.
+
+### Polling behavior
+
+| Vehicle state | Telemetry | GPS |
+| --- | --- | --- |
+| Vehicle on or at least one tracked phone connected to the BYD Wi-Fi | 60 seconds | 60 seconds |
+| Last phone disconnected, until the car locks or 5 minutes elapse | 60 seconds | 60 seconds |
+| Parked and actively charging (BYD signal or EVCC matched to this BYD) | 60 seconds | 4 hours |
+| Parked and idle | 4 hours | 4 hours |
+
+The first phone to join and the last phone to leave trigger an immediate telemetry and GPS refresh in Control mode; active charging starts with a telemetry refresh only. Connecting a second phone does not trigger an extra refresh. If a number entity or BYD device is unavailable or invalid, the controller waits rather than writing to another vehicle. Intervals and the parking grace duration are configurable within the BYD source's supported range. The old external automation is still an option if built-in polling is off.
+
+### Single-interval sources (Ford or other EVs)
+
+Select **Single polling interval** if your vehicle integration exposes one writable **Number** entity for polling. Map that entity in the wizard; EV Analytics changes only that interval, not a separate GPS interval, and does not call any BYD-specific refresh actions. The standard values are identical: **60 seconds active, 14,400 seconds idle, 300 seconds maximum parking grace**. You can override each within the source's supported range. The wizard uses seconds; the controller also supports source numbers expressed in minutes or hours.
+
+The phone Wi-Fi signal is optional: for a vehicle without a suitable SSID sensor, leave both Wi-Fi fields blank and use vehicle readiness. Ford support is conditional on the integration exposing the writable polling number. Some Ford integrations push telemetry instead, for example [this FordPass integration](https://github.com/marq24/ha-fordpass); in that case, keep Smart Polling off and use the incoming states as-is.
 
 ### Adapting smart polling to other EVs
 
