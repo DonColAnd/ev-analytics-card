@@ -82,6 +82,8 @@ class Tracker:
         stopped_signal = ignition is False and phone is not True
         # A configured but unavailable phone source is neutral, never sufficient to start.
         in_charge = charging is True or (wall_charging is True and wall_for_vehicle)
+        if in_charge and self.trip_start_at is not None:
+            self.charged_in_trip = True
         if self.trip_start_at is None and active_signal and not in_charge and km is not None:
             self.trip_start_km, self.trip_start_soc, self.trip_start_at = km, soc, now
             self.correction_start = self.off_since = None

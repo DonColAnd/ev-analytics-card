@@ -1,0 +1,143 @@
+"""Learn a bounded range estimate from non-overlapping driving samples."""
+from dataclasses import dataclass, field, fields
+from math import isfinite
+
+MIN_KM = 20
+MIN_DROP = 5
+MIN_SAMPLES = 3
+MAX_SAMPLES = 40
+CORRECTION_WINDOW = 300
+TEMP_BAND = 10
+MIN_TEMP_KM = 60
+
+
+def outside_celsius(value, unit):
+    """No guessing units and no using an unavailable reading as zero."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not isfinite(n):
+        return None
+    if unit in ("°F", "F"):
+        n = (n - 32) * 5 / 9
+    elif unit == "K":
+        n -= 273.15
+    elif unit not in ("°C", "C"):
+        return None
+    return n if -60 <= n <= 65 else None
+
+
+@dataclass
+class RangeLearner:
+    samples: list = field(default_factory=list)
+    pending: dict | None = None
+    bucket_km: float = 0.0
+    bucket_drop: float = 0.0
+    bucket_temp_km: float = 0.0
+    bucket_temp_sum: float = 0.0
+    trip_prev_km: float | None = None
+    trip_temp_km: float = 0.0
+    trip_temp_sum: float = 0.0
+
+    @classmethod
+    def from_store(cls, data, keep_temperature=True):
+        obj = cls(**{k: data[k] for k in (f.name for f in fields(cls)) if k in (data or {})})
+        if not keep_temperature:
+            obj.samples = [{**s, "temp": None} for s in obj.samples]
+            if obj.pending is not None:
+                obj.pending = {**obj.pending, "temp": None}
+            obj.bucket_temp_km = obj.bucket_temp_sum = 0.0
+            obj.trip_temp_km = obj.trip_temp_sum = 0.0
+        return obj
+
+    def stop_observing(self):
+        """Keep qualified history, but do not bridge trips across a disabled period."""
+        self.pending = None
+        self.bucket_km = self.bucket_drop = self.bucket_temp_km = self.bucket_temp_sum = 0.0
+        self.trip_prev_km = None
+        self.trip_temp_km = self.trip_temp_sum = 0.0
+
+    def _distance_temperature(self, km, temp):
+        if km is None:
+            return
+        if self.trip_prev_km is not None and km > self.trip_prev_km and temp is not None:
+            delta = km - self.trip_prev_km
+            self.trip_temp_km += delta
+            self.trip_temp_sum += temp * delta
+        if self.trip_prev_km is None or km > self.trip_prev_km:
+            self.trip_prev_km = km
+
+    def observe(self, before, tracker, now, km, soc, temperature, charging):
+        previous_trip = before.get("trip_start_at") is not None
+        active_trip = tracker.trip_start_at is not None
+        new_trip = not previous_trip and active_trip
+
+        if self.pending is not None:
+            if not active_trip and not previous_trip and now <= self.pending["until"] and not charging:
+                if isinstance(tracker.last_trip_km, (float, int)):
+                    self.pending["km"] = max(self.pending["km"], tracker.last_trip_km)
+            if new_trip or now >= self.pending["until"] or charging:
+                self._accept_pending()
+
+        if new_trip:
+            self.trip_prev_km = km
+            self.trip_temp_km = self.trip_temp_sum = 0.0
+        if previous_trip:
+            self._distance_temperature(km, temperature)
+        if previous_trip and not active_trip:
+            start_soc = before.get("trip_start_soc")
+            if (not before.get("charged_in_trip") and not tracker.charged_in_trip and not charging
+                    and start_soc is not None and soc is not None and 0 <= soc <= start_soc
+                    and tracker.last_trip_km is not None and tracker.last_trip_km > 0):
+                temp = None
+                if self.trip_temp_km >= 0.75 * tracker.last_trip_km:
+                    temp = round(self.trip_temp_sum / self.trip_temp_km, 1)
+                self.pending = {"km": tracker.last_trip_km, "soc": start_soc - soc,
+                                "until": now + CORRECTION_WINDOW, "temp": temp}
+            self.trip_prev_km = None
+            self.trip_temp_km = self.trip_temp_sum = 0.0
+
+    def _accept_pending(self):
+        trip, self.pending = self.pending, None
+        km, drop, temp = trip["km"], trip["soc"], trip["temp"]
+        if not (0 < km <= 500 and 0 <= drop <= 100):
+            return
+        self.bucket_km += km
+        self.bucket_drop += drop
+        if temp is not None:
+            self.bucket_temp_km += km
+            self.bucket_temp_sum += temp * km
+        if self.bucket_km < MIN_KM or self.bucket_drop < MIN_DROP:
+            if self.bucket_km > 300:
+                self.bucket_km = self.bucket_drop = self.bucket_temp_km = self.bucket_temp_sum = 0.0
+            return
+        rate = 100 * self.bucket_km / self.bucket_drop
+        if 150 <= rate <= 500:
+            temp = None
+            if self.bucket_temp_km >= self.bucket_km * 0.75:
+                temp = round(self.bucket_temp_sum / self.bucket_temp_km, 1)
+            self.samples = (self.samples + [{"km":round(self.bucket_km,3),
+                                           "soc":round(self.bucket_drop,3),
+                                           "temp":temp}])[-MAX_SAMPLES:]
+        self.bucket_km = self.bucket_drop = self.bucket_temp_km = self.bucket_temp_sum = 0.0
+
+    def estimate(self, temperature):
+        """Return full-range km, method, and count of comparable temperature samples."""
+        if len(self.samples) < MIN_SAMPLES:
+            return None, None, 0
+        weights = [min(s["km"],100) * 0.96**i for i,s in enumerate(reversed(self.samples))]
+        weighted = list(zip(reversed(self.samples), weights, strict=True))
+        global_rate = sum((s["soc"]/s["km"])*w for s,w in weighted) / sum(weights)
+        nearby = []
+        if temperature is not None:
+            for s,w in weighted:
+                if s["temp"] is None:
+                    continue
+                distance = abs(s["temp"] - temperature)
+                if distance < TEMP_BAND:
+                    nearby.append((s, w * (1 - distance/TEMP_BAND)))
+        if len(nearby) >= MIN_SAMPLES and sum(s["km"] for s,_ in nearby) >= MIN_TEMP_KM:
+            local_rate = sum((s["soc"]/s["km"])*w for s,w in nearby) / sum(w for _,w in nearby)
+            return round(100/(.7*local_rate + .3*global_rate),1), "learned_temperature", len(nearby)
+        return round(100/global_rate,1), "learned", len(nearby)

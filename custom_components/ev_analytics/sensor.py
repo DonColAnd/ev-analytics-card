@@ -54,7 +54,9 @@ class EVSensor(SensorEntity):
         attrs = {"ev_analytics_key": self.key, "ev_analytics_vehicle": self.runtime.entry.entry_id}
         v = self.runtime.values
         if self.key == "range":
-            for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc"):
+            for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc",
+                      "range_basis", "last_charge_full_range", "learned_ranges",
+                      "comparable_temperature_samples", "outside_temperature_c"):
                 attrs[k] = v.get(k)
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
         if self.key == "polling_profile":

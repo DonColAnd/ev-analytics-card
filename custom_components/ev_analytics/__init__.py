@@ -14,9 +14,10 @@ from homeassistant.util import dt as dt_util
 import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
-    FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SIGNALS, SOC,
+    FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SIGNALS, SOC, OUTDOOR_TEMP, RANGE_LEARNING,
 )
 from .tracker import Tracker, valid
+from .range_learning import RangeLearner, outside_celsius
 from .polling import PollingController
 from .polling_policy import POLL_ENABLED, POLL_MODE
 
@@ -25,12 +26,16 @@ CARD_URL = "/ev_analytics/ev-analytics-card.js"
 
 
 class Runtime:
-    def __init__(self, hass, entry, store, tracker):
+    def __init__(self, hass, entry, store, tracker, learner):
         self.hass = hass
         self.entry = entry
         self.data = entry.data
         self.store = store
         self.tracker = tracker
+        self.learner = learner
+        self.learn = entry.data.get(RANGE_LEARNING, True)
+        if not self.learn:
+            self.learner.stop_observing()
         self.values = {}
         self.poller = PollingController(self) if self.data.get(POLL_MODE) in POLL_ENABLED else None
         self.signal = f"{DOMAIN}_update_{entry.entry_id}"
@@ -63,7 +68,8 @@ class Runtime:
 
     def snapshot(self):
         return {"source_odometer": self.data[ODOMETER], "source_soc": self.data[SOC],
-                "source_ignition": self.data[IGNITION], "data": asdict(self.tracker)}
+                "source_ignition": self.data[IGNITION], "data": asdict(self.tracker),
+                "temperature_source": self.data.get(OUTDOOR_TEMP), "learning": asdict(self.learner)}
 
     @callback
     def refresh(self, _event=None):
@@ -71,20 +77,36 @@ class Runtime:
         vehicle = self.state(EVCC_VEHICLE)
         wall_for_vehicle = bool(vehicle and vehicle.state == self.data.get(EVCC_VALUE))
         before = asdict(self.tracker)
+        before_learning = asdict(self.learner)
+        now = dt_util.utcnow().timestamp()
+        temp_state = self.state(OUTDOOR_TEMP)
+        temperature = outside_celsius(temp_state.state, temp_state.attributes.get("unit_of_measurement")) if temp_state else None
+        charging = self.switch(CHARGING)
+        wall_charging = self.switch(EVCC_CHARGING)
         values = self.tracker.observe(
-            now=dt_util.utcnow().timestamp(), km=km, soc=soc, ignition=self.switch(IGNITION),
+            now=now, km=km, soc=soc, ignition=self.switch(IGNITION),
             phone=self.switch(PHONE) is True or (self.poller is not None and self.poller.phone() is True),
-            charging=self.switch(CHARGING),
-            wall_charging=self.switch(EVCC_CHARGING), wall_connected=self.switch(EVCC_CONNECTED),
+            charging=charging,
+            wall_charging=wall_charging, wall_connected=self.switch(EVCC_CONNECTED),
             plug=self.switch(PLUG), wall_for_vehicle=wall_for_vehicle,
         )
+        if self.learn:
+            self.learner.observe(before, self.tracker, now, km, soc, temperature,
+                                 charging is True or (wall_charging is True and wall_for_vehicle))
+        estimate, basis, matching = self.learner.estimate(temperature) if self.learn else (None, None, 0)
+        reference = self.tracker.full_range
+        full_range = estimate or reference or self.tracker.fallback_km
+        if values["range"] is not None and estimate is not None:
+            values["range"] = round(estimate * soc / 100)
         values.update(soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
-                      full_range=self.tracker.full_range or self.tracker.fallback_km,
-                      uses_fallback=self.tracker.full_range is None,
+                      full_range=full_range, uses_fallback=estimate is None and reference is None,
+                      range_basis=basis or ("since_charge" if reference else "starting_value"),
+                      last_charge_full_range=reference, learned_ranges=len(self.learner.samples),
+                      comparable_temperature_samples=matching, outside_temperature_c=temperature,
                       charge_reference_km=self.tracker.ref_km, charge_reference_soc=self.tracker.ref_soc)
         if self.poller is not None:
             values.update(self.poller.diagnostics())
-        if before != asdict(self.tracker):
+        if before != asdict(self.tracker) or before_learning != asdict(self.learner):
             self.store.async_delay_save(self.snapshot, 3)
         if values != self.values:
             self.values = values
@@ -136,7 +158,8 @@ async def async_setup_entry(hass, entry):
     ):
         saved = {}
     tracker = Tracker.from_store(saved.get("data"), entry.data[FALLBACK], entry.data[CAPACITY])
-    runtime = entry.runtime_data = Runtime(hass, entry, store, tracker)
+    learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
+    runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner)
     runtime.refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN][entry.entry_id] = runtime

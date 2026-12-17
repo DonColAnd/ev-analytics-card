@@ -160,6 +160,29 @@ async def main():
             assert not any(isinstance(c,str) for c in calls)
             print("HA runtime: single interval, minute conversion, custom values, rejected unsupported step and no BYD calls verified.")
 
+            # A local external temperature sensor feeds the range estimator in the actual HA runtime.
+            hass.states.async_set("sensor.smoke_outdoor","23",{"unit_of_measurement":"°F"})
+            fid=(await flow.async_init(DOMAIN,context={"source":"reconfigure","entry_id":entry.entry_id}))["flow_id"]
+            await flow.async_configure(fid,{"name":"Test EV","odometer":"sensor.smoke_odometer",
+                                           "soc":"sensor.smoke_soc","ignition":ignition})
+            result=await flow.async_configure(fid,{"poll_mode":"off","outdoor_temp":"sensor.smoke_outdoor"})
+            assert result["step_id"]=="calibration", result
+            result=await flow.async_configure(fid,{"capacity":74.8,"fallback":304,"range_learning":True})
+            assert result["reason"]=="reconfigure_successful",result
+            await hass.async_block_till_done()
+            runtime=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+            assert runtime.values["outside_temperature_c"]==-5,runtime.values
+            runtime.learner.samples=[{"km":30,"soc":12,"temp":-5},{"km":30,"soc":8,"temp":20}]*3
+            runtime.refresh()
+            cold=runtime.values["range"]
+            assert runtime.values["range_basis"]=="learned_temperature",runtime.values
+            hass.states.async_set("sensor.smoke_outdoor","20",{"unit_of_measurement":"°C"})
+            await ready(lambda: runtime.values["range"] > cold)
+            hass.states.async_set("sensor.smoke_outdoor","unavailable",{"unit_of_measurement":"°C"})
+            await ready(lambda: runtime.values["range_basis"]=="learned")
+            print("HA runtime: external Fahrenheit/Celsius sensor, temperature adaptation, and missing-temperature fallback verified.")
+
+
 
         finally:
             await hass.async_stop(force=True)

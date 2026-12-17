@@ -4,7 +4,7 @@ from homeassistant.helpers import selector
 import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
-    FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC,
+    FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC, OUTDOOR_TEMP, RANGE_LEARNING,
 )
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
 from .polling_policy import (
@@ -45,6 +45,7 @@ OPTIONAL = {
     vol.Optional(PHONE): entity("binary_sensor", "input_boolean"),
     vol.Optional(PLUG): entity("binary_sensor", "input_boolean"),
     vol.Optional(FACTORY_RANGE): entity("sensor"),
+    vol.Optional(OUTDOOR_TEMP): entity("sensor"),
     vol.Optional(EVCC_CHARGING): entity("binary_sensor"),
     vol.Optional(EVCC_CONNECTED): entity("binary_sensor"),
     vol.Optional(EVCC_VEHICLE): entity("select", "sensor", "input_select"),
@@ -55,6 +56,7 @@ OPTIONAL = {
 CALIBRATION = {
     vol.Required(CAPACITY, default=74.8): numeric(1, 200, 0.1, "kWh"),
     vol.Required(FALLBACK, default=304): numeric(150, 500, 1, "km"),
+    vol.Required(RANGE_LEARNING, default=True): selector.BooleanSelector(),
 }
 POLLING = {
     vol.Optional(POLL_PHONES): entity_multiple("sensor"),

@@ -44,13 +44,15 @@
           "evcc_vehicle": "EVCC selected vehicle",
           "evcc_vehicle_value": "Exact EVCC state for this EV",
           "poll_mode": "Smart Polling",
-          "poll_layout": "Polling source type"
+          "poll_layout": "Polling source type",
+          "outdoor_temp": "Outdoor temperature (optional)"
         },
         "data_description": {
           "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
           "evcc_vehicle_value": "Copy the actual state from Home Assistant's developer tools, not the dashboard label.",
           "poll_mode": "Off stays read-only. Preview shows target intervals without changing them. Control changes the selected interval entities.",
-          "poll_layout": "Use separate telemetry and GPS for BYD, or one writable Number entity for other vehicle integrations. Leave polling off for push-only sources."
+          "poll_layout": "Use separate telemetry and GPS for BYD, or one writable Number entity for other vehicle integrations. Leave polling off for push-only sources.",
+          "outdoor_temp": "Select a local outdoor temperature sensor in °C or °F. Leave blank to learn only from driving history."
         }
       },
       "calibration": {
@@ -58,7 +60,11 @@
         "description": "Defaults reproduce the current BYD setup. The starting estimate is used until a plausible driving sample is available.",
         "data": {
           "capacity": "Usable battery capacity",
-          "fallback": "Starting range at 100%"
+          "fallback": "Starting range at 100%",
+          "range_learning": "Learn from completed trips"
+        },
+        "data_description": {
+          "range_learning": "After enough qualifying driving data, use a local history-based estimate. Turn off to keep the original since-charge calculation."
         }
       },
       "polling": {
