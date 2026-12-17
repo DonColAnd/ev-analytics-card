@@ -2,8 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 class Element {
-  constructor() { this.children = []; this.attributes = {}; this.textContent = ""; }
+  constructor() { this.children = []; this.attributes = {}; this.textContent = ""; this.listeners = {}; }
   attachShadow() { return this.shadowRoot = new Element(); }
+  addEventListener(name, callback) { this.listeners[name] = callback; }
   setAttribute(name, value) { this.attributes[name] = value; }
   removeAttribute(name) { delete this.attributes[name]; }
   append(...children) { this.children.push(...children); }
@@ -11,9 +12,9 @@ class Element {
 }
 const registry = new Map();
 globalThis.HTMLElement = Element;
-globalThis.document = { createElement: () => new Element() };
+globalThis.document = { createElement: tag => registry.has(tag) ? new (registry.get(tag))() : new Element() };
 globalThis.window = { customElements: { get: k => registry.get(k), define: (k,v) => registry.set(k,v) } };
-const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities, readTripHistory, compareTemperatures } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
+const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities, readTripHistory, compareTemperatures, validateUltra, ultraVehicles, swipeDirection } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
 const state = (state, unit_of_measurement, state_class) => ({state, attributes:{unit_of_measurement,state_class}});
 const trip = { distance: "sensor.distance", energy: "sensor.energy", price_per_kwh: .30 };
 const hass = { language:"en", states: {"sensor.distance":state("20","km"),"sensor.energy":state("3600","Wh"),"sensor.soc":state("78","%")} };
@@ -57,8 +58,8 @@ test("configuration rejects invalid domains, units are left to data, and chart u
 });
 test("all cards register once and can be created through the HA card interface", () => {
   registerCards();
-  assert.equal(window.customCards.length,3);
-  assert.equal(registry.size,3);
+  assert.equal(window.customCards.length,4);
+  assert.equal(registry.size,4);
   for (const C of registry.values()) {
     assert.ok(C.getConfigForm().schema.length > 1);
     const card = new C();
@@ -159,4 +160,98 @@ test("trip log shows missing energy as missing, not zero consumption", () => {
   assert.match(text(card.detailContent),/0 °C/);
   assert.match(text(card.detailContent),/—/);
   assert.match(text(card.detailContent),/Est. kWh\/100 km/);
+});
+
+test("Ultra groups vehicles and never mixes per-vehicle sources", () => {
+  const battery=(group,name,source)=>({state:"77",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:group,ev_analytics_name:name,ev_analytics_sources:{ignition:source},unit_of_measurement:"%"}});
+  const data={states:{"sensor.a":battery("a","BYD","binary_sensor.byd_ready"),"sensor.b":battery("b","Ford","binary_sensor.ford_ready")}};
+  const cfg=validateUltra({image:"/local/single.webp",vehicles:{"sensor.b":{image:"/local/ford.webp",lock:"binary_sensor.ford_lock"}}});
+  const cars=ultraVehicles(data,cfg);
+  assert.equal(cars.length,2);
+  assert.equal(cars[0].settings.ignition,"binary_sensor.byd_ready");
+  assert.equal(cars[0].settings.image,undefined);
+  assert.equal(cars[1].settings.image,"/local/ford.webp");
+  assert.equal(cars[1].settings.lock,"binary_sensor.ford_lock");
+  assert.equal(cars[0].settings.lock,undefined);
+  assert.equal(ultraVehicles(data,{vehicle:"sensor.b",image:"/local/ford.webp"})[0].settings.image,"/local/ford.webp");
+  assert.equal(ultraVehicles(data,{vehicle:"sensor.missing"}).length,0);
+});
+test("Ultra rejects unsafe image URLs and invalid marker positions",()=>{
+  assert.throws(()=>validateUltra({image:"https://evil.example/a"}));
+  assert.throws(()=>validateUltra({markers:[{entity:"sensor.x",label:"Door",x:101,y:50}]}));
+  assert.throws(()=>validateUltra({vehicles:{"sensor.x":{charging:"script.x"}}}));
+  assert.equal(validateUltra({markers:[{entity:"sensor.x",label:"Door",x:20,y:80}]}).markers[0].x,20);
+});
+test("Ultra swipe distinguishes horizontal travel from vertical scroll",()=>{
+  assert.equal(swipeDirection(-60,10),1);
+  assert.equal(swipeDirection(90,20),-1);
+  assert.equal(swipeDirection(30,2),0);
+  assert.equal(swipeDirection(90,120),0);
+});
+test("Ultra card switches live vehicles, swipes and retains the selected page on HA updates",()=>{
+  const make=(key,group,name,n,unit)=>({state:String(n),attributes:{ev_analytics_key:key,ev_analytics_vehicle:group,ev_analytics_name:name,unit_of_measurement:unit}});
+  const source={...hass,states:{"sensor.a":make("soc","a","BYD",77,"%"),"sensor.b":make("soc","b","Ford",32,"%"),
+    "sensor.ar":make("range","a","BYD",231,"km"),"sensor.br":make("range","b","Ford",99,"km"),
+    "sensor.ad":make("trip_distance","a","BYD",12,"km"),"sensor.bd":make("trip_distance","b","Ford",29,"km"),
+    "binary_sensor.door":{state:"off",attributes:{device_class:"door"}}}};
+  const card=new (registry.get("ev-vehicle-ultra"))();card.setConfig({vehicles:{"sensor.a":{front_left:"binary_sensor.door"}}});card.hass=source;
+  assert.match(text(card.panel),/77 %/);assert.match(text(card.panel),/231 km/);
+  card.panel.listeners.pointerdown({button:0,pointerId:1,clientX:200,clientY:100});
+  card.panel.listeners.pointerup({pointerId:1,clientX:100,clientY:110});
+  assert.equal(card.pageIndex,1);assert.match(text(card.panel),/Closed/);
+  card.go(2);assert.match(text(card.childrenCards[0].shadowRoot),/12 km/);
+  card.cars.children[1].listeners.click();assert.match(text(card.childrenCards[0].shadowRoot),/29 km/);
+  card.hass={...source,states:{...source.states,"sensor.bd":make("trip_distance","b","Ford",30,"km")}};
+  assert.equal(card.pageIndex,2);assert.match(text(card.childrenCards[0].shadowRoot),/30 km/);
+  card.go(3);assert.match(text(card.panel),/32 %/);assert.match(text(card.panel),/99 km/);
+  card.go(99);assert.equal(card.pageIndex,4);
+});
+
+test("Location uses only the chosen vehicle tracker and never requests route history",async()=>{
+  const {locationAvailable,locationMapConfig}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
+  const tracker={state:"not_home",attributes:{latitude:0,longitude:10},last_updated:"2026-12-17T17:00:00Z"};
+  const a={state:"77",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",ev_analytics_name:"BYD",ev_analytics_sources:{location:"device_tracker.car_a"},unit_of_measurement:"%"}};
+  const b={state:"30",attributes:{...a.attributes,ev_analytics_vehicle:"b",ev_analytics_name:"Ford",ev_analytics_sources:{location:"device_tracker.car_b"}}};
+  const data={...hass,states:{"sensor.a":a,"sensor.b":b,"device_tracker.car_a":tracker,"device_tracker.car_b":{...tracker,attributes:{latitude:20,longitude:40}}}};
+  assert.equal(locationAvailable(data,"device_tracker.car_a"),true);
+  assert.equal(locationAvailable({states:{"device_tracker.bad":{...tracker,attributes:{latitude:95,longitude:1}}}},"device_tracker.bad"),false);
+  assert.equal(locationAvailable({states:{"device_tracker.bad":{...tracker,state:"unavailable"}}},"device_tracker.bad"),false);
+  assert.throws(()=>locationMapConfig("person.someone"));
+  assert.equal(locationMapConfig("device_tracker.car_a").hours_to_show,0);
+  assert.equal(locationMapConfig("device_tracker.car_a").show_all,false);
+  const selected=[];
+  window.loadCardHelpers=async()=>({createCardElement:config=>{selected.push(config);return new Element();}});
+  const card=new (registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=data;card.go(4);await tick();
+  assert.equal(selected[0].entities[0].entity,"device_tracker.car_a");
+  assert.match(card.mapStatus.textContent,/reported position/);
+  const first=card.mapCard;card.hass={...data,states:{...data.states,"device_tracker.car_a":{...tracker,attributes:{latitude:1,longitude:10}}}};
+  assert.equal(card.mapCard,first);
+  card.cars.children[1].listeners.click();await tick();
+  assert.equal(selected[1].entities[0].entity,"device_tracker.car_b");
+  card.hass={...data,states:{...data.states,"device_tracker.car_b":{...tracker,state:"unavailable"}}};
+  assert.equal(card.mapCard,null);assert.match(card.mapStatus.textContent,/No valid GPS position/);
+});
+test("Uploaded HA images remain same-origin and isolated per vehicle; markers open the selected native dialog",()=>{
+  const media={media_content_id:"media-source://image_upload/abc123",media_content_type:"image/png"};
+  assert.throws(()=>validateUltra({image_upload:{media_content_id:"https://bad.example/photo"}}));
+  const source={...hass,states:{
+    "sensor.a":{state:"77",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",ev_analytics_name:"BYD",ev_analytics_images:{image:"/api/image/serve/abc123/original"},ev_analytics_sources:{front_left:"binary_sensor.door"},unit_of_measurement:"%"}},
+    "binary_sensor.door":{state:"off",attributes:{device_class:"door"}},"cover.window":{state:"closed",attributes:{}}
+  }};
+  const c=validateUltra({interior_image_upload:media,markers:[{entity:"binary_sensor.door",control:"cover.window",label:"Window",x:30,y:30}]});
+  const group=ultraVehicles(source,c)[0];
+  assert.equal(group.settings.image,"/api/image/serve/abc123/original");
+  assert.equal(group.settings.interior_image,"/api/image/serve/abc123/original");
+  const card=new (registry.get("ev-vehicle-ultra"))();let event;card.dispatchEvent=(e)=>{event=e;};card.setConfig(c);card.hass=source;card.go(1);
+  const frame=card.panel.children[0];assert.equal(frame.children.length,3);
+  frame.children[2].listeners.click();
+  assert.equal(event.type,"hass-more-info");assert.equal(event.detail.entityId,"cover.window");
+});
+test("Leaving Location before native map helpers resolve does not mount a stale map",async()=>{
+  const tracker={state:"not_home",attributes:{latitude:45,longitude:10}};
+  const source={states:{"sensor.ev":{state:"80",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"test",ev_analytics_sources:{location:"device_tracker.ev"},unit_of_measurement:"%"}},"device_tracker.ev":tracker}};
+  let resolve;window.loadCardHelpers=()=>new Promise(r=>resolve=r);
+  const card=new(registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=source;card.go(4);card.go(0);
+  resolve({createCardElement(){throw Error("Stale map must not be created");}});
+  await tick();assert.equal(card.mapCard,null);assert.match(text(card.panel),/80 %/);
 });

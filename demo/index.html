@@ -5,14 +5,30 @@
 <main><h1>EV Analytics</h1><p>Synthetic data. Graph is a local placeholder; Home Assistant renders the actual history chart.</p><section id="cards"></section></main>
 <script type="module">
 import "../custom_components/ev_analytics/ev-analytics-card.js";
-window.loadCardHelpers = async () => ({createCardElement() { const el=document.createElement("p");el.textContent="Recorder history chart appears here in Home Assistant.";return el; }});
+window.loadCardHelpers = async () => ({createCardElement(config) { const el=document.createElement("p");el.textContent=config.type==="map"?"Native Home Assistant map appears here using the configured GPS entity. This preview does not load map tiles.":"Recorder history chart appears here in Home Assistant.";return el; }});
 const sensor=(state,unit_of_measurement,state_class)=>({state:String(state),attributes:{unit_of_measurement,state_class}});
 const demo = [
+  ["ev-vehicle-ultra",{vehicles:{"sensor.battery":{interior_image:"/local/demo-interior.svg",front_left:"binary_sensor.demo_door",cabin_temperature:"sensor.demo_cabin",charge_power:"sensor.demo_power"}}}],
   ["ev-vehicle-overview",{name:"BYD Atto 3 EVO",soc:"sensor.battery",range:"sensor.range",odometer:"sensor.odometer"}],
   ["ev-trip-analytics",{distance:"sensor.distance",energy:"sensor.trip_energy",price_per_kwh:0.30,trip_history:"sensor.trip_log"}],
   ["ev-energy-statistics",{driving_energy_total:"sensor.driving_total",period_energy:"sensor.week_energy",period:"week",trip_history:"sensor.trip_log"}],
 ];
 const hass={language:"en",states:{"sensor.battery":sensor(78,"%"),"sensor.range":{state:"212",attributes:{unit_of_measurement:"km",range_basis:"learned_temperature",full_range:272,learned_ranges:8,comparable_temperature_samples:3,outside_temperature_c:4,factory_range:225}},"sensor.odometer":sensor(1250,"km"),
   "sensor.distance":sensor(21,"km"),"sensor.trip_energy":sensor(4.2,"kWh"),"sensor.driving_total":sensor(256,"kWh","total_increasing"),"sensor.week_energy":sensor(18.9,"kWh"),"sensor.trip_log":{state:"6",attributes:{trips:[3,4,2,18,19,21].map((temp_c,i)=>({end:1797500000+i*86400,km:21+i,min:26+i,temp_c,kwh:i<3?5:3.8}))}}}};
+const attach=(id,key,name="BYD Atto 3 EVO",group="byd")=>{Object.assign(hass.states[id].attributes,{ev_analytics_key:key,ev_analytics_vehicle:group,ev_analytics_name:name});};
+for(const [id,key] of [["sensor.battery","soc"],["sensor.range","range"],["sensor.odometer","odometer"],["sensor.distance","trip_distance"],["sensor.trip_energy","trip_energy"],["sensor.trip_log","trip_history"],["sensor.driving_total","driving_energy"]])attach(id,key);
+Object.assign(hass.states,{
+  "sensor.ford_battery":sensor(45,"%"),"sensor.ford_range":sensor(45,"km"),"sensor.ford_odometer":sensor(18500,"km"),
+  "device_tracker.demo_byd":{state:"not_home",attributes:{latitude:45,longitude:10},last_updated:"2026-12-17T17:00:00Z"},
+  "sensor.demo_since":sensor(68,"km"),"sensor.demo_cabin":sensor(21,"°C"),"sensor.demo_power":sensor(3.2,"kW"),
+  "binary_sensor.demo_door":{state:"off",attributes:{device_class:"door"}},
+  "binary_sensor.demo_lock":{state:"off",attributes:{device_class:"lock"}},
+  "binary_sensor.demo_plug":{state:"on",attributes:{device_class:"plug"}},
+  "binary_sensor.demo_charge":{state:"on",attributes:{device_class:"battery_charging"}}
+});
+attach("sensor.demo_since","since_charge");
+for(const [id,key] of [["sensor.ford_battery","soc"],["sensor.ford_range","range"],["sensor.ford_odometer","odometer"]])attach(id,key,"Ford Kuga","ford");
+hass.states["sensor.battery"].attributes.ev_analytics_sources={lock:"binary_sensor.demo_lock",plug:"binary_sensor.demo_plug",charging:"binary_sensor.demo_charge",location:"device_tracker.demo_byd"};
+customElements.define("ha-icon",class extends HTMLElement {connectedCallback(){const icons={"mdi:car-electric":"◈","mdi:car-seat":"▧","mdi:chart-line":"⌁","mdi:ev-station":"ϟ","mdi:map-marker":"⌖","mdi:lock-outline":"◉","mdi:power-plug":"⊕","mdi:lightning-bolt":"ϟ"};this.textContent=icons[this.getAttribute("icon")]??"•";}});
 for (const [type,cfg] of demo){const card=document.createElement(type);card.setConfig(cfg);card.hass=hass;document.querySelector("#cards").append(card);}
 </script></html>

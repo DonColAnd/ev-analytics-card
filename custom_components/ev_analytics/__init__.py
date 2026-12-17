@@ -122,7 +122,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     await hass.http.async_register_static_paths([
         StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.5.0")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.6.0")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

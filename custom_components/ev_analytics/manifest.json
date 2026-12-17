@@ -7,12 +7,13 @@
   "config_flow": true,
   "dependencies": [
     "frontend",
-    "http"
+    "http",
+    "image_upload"
   ],
   "documentation": "https://github.com/DonColAnd/ev-analytics-card",
   "integration_type": "device",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/DonColAnd/ev-analytics-card/issues",
   "requirements": [],
-  "version": "0.5.0"
+  "version": "0.6.0"
 }

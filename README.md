@@ -1,6 +1,6 @@
 # EV Analytics for Home Assistant
 
-One **custom integration** with three bundled dashboard cards. It reads existing vehicle entities and calculates trips and realistic remaining range inside Home Assistant, even with no dashboard open. Initially modeled on the BYD Atto 3 EVO setup. It does not need your vehicle password. Optional Smart Polling can adjust the telemetry schedule; the integration does not control driving, charging, or locks.
+One **custom integration** with four bundled dashboard cards. It reads existing vehicle entities and calculates trips and realistic remaining range inside Home Assistant, even with no dashboard open. Initially modeled on the BYD Atto 3 EVO setup. It does not need your vehicle password. Optional Smart Polling can adjust the telemetry schedule; the integration does not control driving, charging, or locks.
 
 ## Install from Marketplace
 
@@ -13,13 +13,60 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
    - **Vehicle:** choose the **lifetime odometer**, **battery percentage**, and **vehicle on/ready** entities.
    - **Optional signals:** choose BYD charging, cable, the factory range reading, an optional *car-specific* phone signal and/or EVCC. If EVCC also charges another car, select the EVCC vehicle entity and enter the actual state for the EV you are configuring. Leave optional fields blank if you do not have them. Smart Polling is off by default; enabling Preview or Control adds a dedicated polling setup screen.
    - **Calibration:** confirm usable battery capacity and the starting estimate at 100%. The BYD defaults are 74.8 kWh and 304 km. Settings can be changed through **Reconfigure** on the integration entry.
-3. Refresh the browser. Add **EV Analytics: Vehicle Overview**, **Trip Analytics**, and **Energy Statistics** from the dashboard card picker. A single configured vehicle is picked up automatically if no sensor IDs are entered on the card. With several vehicles, map output sensors explicitly in each card. If an earlier manual dashboard resource was added for v0.1, remove that old resource before reloading so it cannot register stale card types first.
+   - **Vehicle dashboard (optional):** upload an exterior and top-view image from your device (or use existing /local/ paths). Map additional vehicle/status/control entities for Vehicle Ultra. Skip everything you do not have.
+3. Refresh the browser. Add **EV Analytics: Vehicle Overview**, **Trip Analytics**, and **Energy Statistics** from the dashboard card picker. For an all-in-one swipeable dashboard, add **EV Analytics: Vehicle Ultra** instead. A single configured vehicle is picked up automatically if no sensor IDs are entered on the original cards. With several vehicles, map output sensors explicitly in the original cards; Vehicle Ultra includes a vehicle switcher. If an earlier manual dashboard resource was added for v0.1, remove that old resource before reloading so it cannot register stale card types first.
 
 | Card | Shows |
 | --- | --- |
 | Vehicle Overview | Battery %, realistic remaining range, odometer; optional local image |
 | Trip Analytics | Last-trip distance, duration and estimated energy where a usable SoC drop was recorded |
 | Energy Statistics | Estimated driving energy per day, week or month from Home Assistant's statistics |
+| Vehicle Ultra | Multi-vehicle overview, interior, insights, charging and location with built-in swipe navigation |
+
+
+### Vehicle Ultra (swipeable garage)
+
+**EV Analytics: Vehicle Ultra** is a fourth, optional dashboard card. Add it from the card picker, or use `type: custom:ev-vehicle-ultra`. It automatically discovers all configured EV Analytics vehicles and displays a vehicle switcher when there is more than one. Swipe horizontally, use the five tabs, or the page dots/arrows:
+
+- **Overview:** live configured vehicle status, exterior photo, battery bar, realistic range, odometer, distance since charging and an expandable range explanation.
+- **Interior:** optional top-view photo with live overlays for door/window status, hood, trunk and cabin temperature. Without a photo, the mapped entities appear as readable tiles. Tap an overlay or tile to open the corresponding native Home Assistant entity detail or control dialog. The card does not directly operate any car function.
+- **Insights:** the existing Trip Analytics and Energy Statistics cards, including their expandable trip log and temperature comparison, scoped to the currently selected vehicle.
+- **Charging:** battery, range, cable/charging status and optional power, charging target, remaining time and outdoor temperature.
+- **Location:** the native [Home Assistant map card](https://www.home-assistant.io/dashboards/map/) displaying only the selected vehicle's reported GPS position. It follows the theme and supports zoom/pan; use tabs/dots while interacting with the map. No extra polling and no history trail is requested. The map uses Home Assistant's usual map provider.
+
+The card does not call car services. Interactive markers open Home Assistant's standard more-info dialog; only the dashboard user can choose the controls it offers. There is no dependency on Simple Swipe Card or Vehicle Ultra Card. Missing or unavailable readings display a dash. The exterior fallback is a generic illustration, not a manufacturer-specific car image.
+
+The integration's English **Optional signals** screen lets you select a vehicle location entity (a device tracker or sensor with numeric latitude and longitude attributes). In **Vehicle dashboard (optional)**, upload your own exterior/side and overhead images through Home Assistant's native image-upload fields, or enter existing /local/ image paths. You can also select your own door, window, lighting, climate, seat, charging and other status/control entities. These defaults are per vehicle, so they also work with the automatic multi-car switcher. For one configured vehicle, the card editor can override these settings, and has its own native upload controls. The configured ignition, cable, charging and optional polling lock and outdoor-temperature sources are prefilled from EV Analytics. If a car shares a wallbox, map only **car-specific** charging values (not an unfiltered EVCC load point). Use Home Assistant's local `/config/www/` directory for your own pictures, referenced as `/local/...`. Uploaded photos are stored and served by Home Assistant's native image-upload integration; EV Analytics stores only their references. The card does not upload images to a third party. As with other HA uploaded images, use trusted images and be aware of who can access your Home Assistant dashboard and its image URLs.
+
+For several vehicles, configure their images and entities individually through the integration wizard. Use the YAML editor for additional per-car overrides or custom marker positions. Key each entry with its **EV Analytics Battery level** sensor (not the raw manufacturer battery sensor). Top-level image and entity overrides are only applied when exactly one vehicle is selected; this prevents a Ford from accidentally displaying BYD status. To pin a single car, use `vehicle: sensor.<your_ev_analytics_battery_level>`.
+
+```yaml
+type: custom:ev-vehicle-ultra
+vehicles:
+  sensor.example_byd_battery_level:
+    name: BYD Atto 3
+    image: /local/byd/exterior.webp
+    interior_image: /local/byd/interior.webp
+    location: device_tracker.example_byd_position
+    lock: binary_sensor.example_byd_lock
+    climate_control: climate.example_byd_cabin
+    front_left: binary_sensor.example_byd_front_left_door
+    front_right: binary_sensor.example_byd_front_right_door
+    cabin_temperature: sensor.example_byd_cabin_temperature
+    charge_power: sensor.example_byd_charge_power
+    markers:
+      - entity: binary_sensor.example_byd_headlights
+        control: switch.example_byd_headlight_control
+        label: Lights
+        x: 50
+        y: 18
+  sensor.example_ford_battery_level:
+    name: Ford Kuga
+    image: /local/ford/exterior.webp
+    interior_image: /local/ford/interior.webp
+```
+
+All example entity IDs are placeholders. Marker coordinates are percentages from the image's left and top (5–95). Extra markers supplement the built-in positions. Optional `control` maps a separate entity to the more-info dialog while `entity` supplies the displayed state. A marker never calls an entity service directly. The available status fields are `lock`, `doors`, `ignition`, `plug`, `charging`, `charge_power`, `charge_target`, `charge_time`, `cabin_temperature`, `outdoor_temperature`, `location`, `headlights`, `climate_control`, `front_left_seat`, `front_right_seat`, `rear_left_seat`, `rear_right_seat`, `front_left`, `front_right`, `rear_left`, `rear_right`, `hood`, `trunk`. The current state is shown using Home Assistant's state formatting where available; raw generic binary sensors may show On/Off instead of Locked/Unlocked or Open/Closed. The card does not provide a complete charging-session analytics backend.
 
 ## What the backend does
 
@@ -33,7 +80,7 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 ### Expandable card details
 
 - **Vehicle Overview → Why this range?** shows the estimate's source, equivalent full-battery range, applicable sample counts, outdoor temperature, and the vehicle-reported range if configured. The timestamps are when the battery and odometer states last changed in Home Assistant. They are not guaranteed vehicle transmission timestamps.
-- **Trip Analytics → Trip log** shows up to 12 recent completed trips with end time, distance, duration, outdoor temperature and estimated consumption, when available. Up to 40 trips are kept in the integration's local store, with **no GPS data or route history**. The trip list is excluded from long-term Recorder attributes. The log allows a short window for late odometer data; existing trips from before the update are not backfilled.
+- **Trip Analytics → Trip log** shows up to 12 recent completed trips with end time, distance, duration, outdoor temperature and estimated consumption, when available. Up to 40 trips are kept in the integration's local store, with **no GPS data or route history**. The optional Location tab reads the already-existing tracker for display only. The trip list is excluded from long-term Recorder attributes. The log allows a short window for late odometer data; existing trips from before the update are not backfilled.
 - **Energy Statistics → Cold vs warm trips** compares total estimated kWh divided by total distance within the same distance band. It requires at least three cold trips (≤5 °C) and three warm trips (≥15 °C) in that band, with valid temperature and estimated energy. The comparison does not account for speed, exact route or driving style.
 
 With one automatically mapped vehicle, the details use its sensors automatically. If you've assigned card entities manually, select the EV Analytics range sensor for the first panel and its **Trip history** sensor in the other two cards.

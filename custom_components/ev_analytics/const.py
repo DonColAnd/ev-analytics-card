@@ -13,6 +13,7 @@ EVCC_VALUE = "evcc_vehicle_value"
 CAPACITY = "capacity"
 FALLBACK = "fallback"
 OUTDOOR_TEMP = "outdoor_temp"
+LOCATION = "location"
 RANGE_LEARNING = "range_learning"
 SIGNALS = (ODOMETER, SOC, IGNITION, FACTORY_RANGE, CHARGING, PHONE, PLUG,
            EVCC_CHARGING, EVCC_CONNECTED, EVCC_VEHICLE, OUTDOOR_TEMP)

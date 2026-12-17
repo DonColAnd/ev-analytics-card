@@ -36,6 +36,9 @@ async def main():
             form = await flow.async_configure(fid, {})
             assert form["type"] is FlowResultType.FORM and form["step_id"] == "calibration", form
             result = await flow.async_configure(fid, {"capacity": 74.8, "fallback": 304})
+            assert result["step_id"]=="dashboard",result
+            assert "image_upload" in [str(k) for k in result["data_schema"].schema]
+            result = await flow.async_configure(fid,{})
             assert result["type"] is FlowResultType.CREATE_ENTRY, result
             await hass.async_block_till_done()
             entry = result["result"]
@@ -52,7 +55,7 @@ async def main():
             assert values()["range"] == "225", values()
             form = await flow.async_init(DOMAIN, context={"source": "reconfigure", "entry_id": entry.entry_id})
             assert form["type"] is FlowResultType.FORM and form["step_id"] == "reconfigure", form
-            print("HA runtime: three setup screens, config entry, sensor states, live inputs, manual charging reference and reconfiguration verified.")
+            print("HA runtime: four setup screens, config entry, sensor states, live inputs, manual charging reference and reconfiguration verified.")
 
             # Register synthetic sources under one device. Never connect to a real car.
             from homeassistant.helpers import device_registry as dr, entity_registry as er
@@ -100,6 +103,8 @@ async def main():
                     result=await flow.async_configure(fid,{**cfg,"poll_exclusive":True})
                 assert result["step_id"]=="calibration",result
                 result=await flow.async_configure(fid,{"capacity":74.8,"fallback":304})
+                assert result["step_id"]=="dashboard",result
+                result=await flow.async_configure(fid,{})
                 assert result["type"] is FlowResultType.ABORT and result["reason"]=="reconfigure_successful",result
                 await hass.async_block_till_done()
             async def ready(predicate):
@@ -150,6 +155,8 @@ async def main():
                                                   "poll_tail":120,"poll_exclusive":True})
             assert result["step_id"]=="calibration",result
             result=await flow.async_configure(fid,{"capacity":74.8,"fallback":304})
+            assert result["step_id"]=="dashboard",result
+            result=await flow.async_configure(fid,{})
             assert result["reason"]=="reconfigure_successful",result
             await ready(lambda: (one,120) in calls and values().get("polling_profile")=="control_idle")
             calls.clear()
@@ -165,9 +172,25 @@ async def main():
             fid=(await flow.async_init(DOMAIN,context={"source":"reconfigure","entry_id":entry.entry_id}))["flow_id"]
             await flow.async_configure(fid,{"name":"Test EV","odometer":"sensor.smoke_odometer",
                                            "soc":"sensor.smoke_soc","ignition":ignition})
-            result=await flow.async_configure(fid,{"poll_mode":"off","outdoor_temp":"sensor.smoke_outdoor"})
+            hass.states.async_set("device_tracker.smoke_location","not_home",{"latitude":45,"longitude":10})
+            result=await flow.async_configure(fid,{"poll_mode":"off","outdoor_temp":"sensor.smoke_outdoor","location":"device_tracker.smoke_location"})
             assert result["step_id"]=="calibration", result
             result=await flow.async_configure(fid,{"capacity":74.8,"fallback":304,"range_learning":True})
+            assert result["step_id"]=="dashboard",result
+            # Exercise HA's real native image storage using a generated test PNG.
+            from io import BytesIO
+            from aiohttp.web_request import FileField
+            from multidict import CIMultiDict, CIMultiDictProxy
+            from PIL import Image
+            picture = BytesIO()
+            Image.new("RGB", (16, 16), (20, 50, 80)).save(picture, format="PNG")
+            picture.seek(0)
+            upload = await hass.data["image_upload"].async_create_item({"file":FileField(
+                "file","synthetic.png",picture,"image/png",CIMultiDictProxy(CIMultiDict()))})
+            image_id = upload["id"]
+            assert (hass.data["image_upload"].image_dir / image_id / "original").is_file()
+            result=await flow.async_configure(fid,{"image_upload":{"media_content_id":"media-source://image_upload/"+image_id,"media_content_type":"image/png"},
+                "interior_image":"/local/synthetic-top.png","climate_control":"climate.synthetic"})
             assert result["reason"]=="reconfigure_successful",result
             await hass.async_block_till_done()
             runtime=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
@@ -201,6 +224,12 @@ async def main():
                 return {s.attributes["ev_analytics_key"]: s for s in hass.states.async_all("sensor")
                         if s.attributes.get("ev_analytics_vehicle")==entry.entry_id}
             await ready(lambda: reports()["trip_history"].state=="1")
+            assert reports()["soc"].attributes["ev_analytics_name"] == entry.title
+            assert reports()["soc"].attributes["ev_analytics_sources"]["ignition"] == ignition
+            assert reports()["soc"].attributes["ev_analytics_sources"]["location"] == "device_tracker.smoke_location"
+            assert reports()["soc"].attributes["ev_analytics_sources"]["climate_control"] == "climate.synthetic"
+            assert reports()["soc"].attributes["ev_analytics_images"] == {"image":f"/api/image/serve/{image_id}/original","interior_image":"/local/synthetic-top.png"}
+            assert "latitude" not in reports()["soc"].attributes and "longitude" not in reports()["soc"].attributes
             trip=reports()["trip_history"].attributes["trips"][0]
             assert set(trip)=={"end","km","min","kwh","temp_c"} and trip["km"]==27 and trip["temp_c"]==4,trip
             assert trip["kwh"]>0
@@ -208,7 +237,7 @@ async def main():
             await hass.config_entries.async_reload(entry.entry_id)
             await hass.async_block_till_done()
             assert reports()["trip_history"].attributes["trips"][0]["km"]==27
-            print("HA runtime: trip log, delayed odometer correction, local persistence across reload, and range input timestamps verified.")
+            print("HA runtime: trip log, delayed odometer correction, local persistence across reload, range input timestamps, GPS reference and real native image storage verified.")
 
 
 

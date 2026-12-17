@@ -4,8 +4,9 @@ from homeassistant.helpers import selector
 import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
-    FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC, OUTDOOR_TEMP, RANGE_LEARNING,
+    FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC, OUTDOOR_TEMP, RANGE_LEARNING, LOCATION,
 )
+from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
 from .polling_policy import (
     POLL_ENABLED, POLL_EXCLUSIVE, POLL_FAST, POLL_GPS, POLL_IDLE, POLL_LOCK,
@@ -46,6 +47,7 @@ OPTIONAL = {
     vol.Optional(PLUG): entity("binary_sensor", "input_boolean"),
     vol.Optional(FACTORY_RANGE): entity("sensor"),
     vol.Optional(OUTDOOR_TEMP): entity("sensor"),
+    vol.Optional(LOCATION): entity("device_tracker", "sensor"),
     vol.Optional(EVCC_CHARGING): entity("binary_sensor"),
     vol.Optional(EVCC_CONNECTED): entity("binary_sensor"),
     vol.Optional(EVCC_VEHICLE): entity("select", "sensor", "input_select"),
@@ -70,6 +72,19 @@ POLLING = {
     vol.Required(POLL_FAST, default=60): numeric(60, 900, 1, "s"),
     vol.Required(POLL_IDLE, default=14400): numeric(900, 86400, 1, "s"),
     vol.Required(POLL_TAIL, default=300): numeric(0, 300, 1, "s"),
+}
+
+
+
+def vehicle_image():
+    return selector.MediaSelector(selector.MediaSelectorConfig(accept=["image/*"], image_upload=True))
+
+DASHBOARD = {
+    vol.Optional("image_upload"): vehicle_image(),
+    vol.Optional("interior_image_upload"): vehicle_image(),
+    vol.Optional("image"): selector.TextSelector(),
+    vol.Optional("interior_image"): selector.TextSelector(),
+    **{vol.Optional(key): entity(*domains) for key, domains in DASHBOARD_FIELDS.items()},
 }
 
 
@@ -170,7 +185,31 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     async def async_step_calibration(self, user_input=None):
         if user_input is None:
             return self._form("calibration", CALIBRATION)
-        data = {**self._draft, **user_input}
+        self._draft.update(user_input)
+        return await self.async_step_dashboard()
+
+    async def async_step_dashboard(self, user_input=None):
+        if user_input is None:
+            return self._form("dashboard", DASHBOARD)
+        data = {}
+        for key in ("image_upload", "interior_image_upload"):
+            value = user_input.get(key)
+            if value and not uploaded_image_url(value):
+                return self._form("dashboard", DASHBOARD, {key: "invalid_uploaded_image"}, user_input)
+            if value:
+                # The media selector expects a mapping on reconfigure. Keep the
+                # native ID and type, never persist frontend metadata.
+                data[key] = {"media_content_id": value["media_content_id"],
+                             "media_content_type": value.get("media_content_type", "image/jpeg")}
+        for key in ("image", "interior_image"):
+            value = user_input.get(key, "").strip()
+            if value and not valid_local_image(value):
+                return self._form("dashboard", DASHBOARD, {key: "invalid_local_image"}, user_input)
+            if value:
+                data[key] = value
+        data.update({key: value for key in DASHBOARD_FIELDS
+                     if isinstance(value := user_input.get(key), str) and value})
+        data = {**self._draft, **data}
         if self.source == "reconfigure":
             return self.async_update_reload_and_abort(
                 self._existing, title=data["name"], data=data

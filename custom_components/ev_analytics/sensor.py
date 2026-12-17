@@ -4,6 +4,7 @@ from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfEnergy, UnitOf
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from .const import DOMAIN
+from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 
 SENSORS = {
     "soc": ("Battery level", PERCENTAGE, SensorDeviceClass.BATTERY, SensorStateClass.MEASUREMENT),
@@ -55,6 +56,21 @@ class EVSensor(SensorEntity):
     def extra_state_attributes(self):
         attrs = {"ev_analytics_key": self.key, "ev_analytics_vehicle": self.runtime.entry.entry_id}
         v = self.runtime.values
+        if self.key == "soc":
+            attrs["ev_analytics_name"] = self.runtime.entry.title
+            sources = {"ignition": "ignition", "charging": "charging", "plug": "plug",
+                       "lock": "display_lock" if self.runtime.data.get("display_lock") else "poll_lock",
+                       "outdoor_temperature": "outdoor_temp", "location": "location"}
+            sources.update({key: key for key in DASHBOARD_FIELDS if key != "display_lock"})
+            attrs["ev_analytics_sources"] = {key: self.runtime.data[source]
+                for key, source in sources.items() if self.runtime.data.get(source)}
+            images = {}
+            for key in ("image", "interior_image"):
+                local = self.runtime.data.get(key)
+                path = local if valid_local_image(local) else uploaded_image_url(self.runtime.data.get(key + "_upload"))
+                if path:
+                    images[key] = path
+            attrs["ev_analytics_images"] = images
         if self.key == "range":
             for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc",
                       "range_basis", "last_charge_full_range", "learned_ranges",

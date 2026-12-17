@@ -45,14 +45,16 @@
           "evcc_vehicle_value": "Exact EVCC state for this EV",
           "poll_mode": "Smart Polling",
           "poll_layout": "Polling source type",
-          "outdoor_temp": "Outdoor temperature (optional)"
+          "outdoor_temp": "Outdoor temperature (optional)",
+          "location": "Vehicle GPS / location (optional)"
         },
         "data_description": {
           "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
           "evcc_vehicle_value": "Copy the actual state from Home Assistant's developer tools, not the dashboard label.",
           "poll_mode": "Off stays read-only. Preview shows target intervals without changing them. Control changes the selected interval entities.",
           "poll_layout": "Use separate telemetry and GPS for BYD, or one writable Number entity for other vehicle integrations. Leave polling off for push-only sources.",
-          "outdoor_temp": "Select a local outdoor temperature sensor in °C or °F. Leave blank to learn only from driving history."
+          "outdoor_temp": "Select a local outdoor temperature sensor in °C or °F. Leave blank to learn only from driving history.",
+          "location": "Choose the GPS device tracker or a sensor with latitude and longitude attributes for the Vehicle Ultra map. It does not change polling or store route history."
         }
       },
       "calibration": {
@@ -91,6 +93,41 @@
           "poll_fast": "Defaults to 60 seconds. Keep within the limits of your vehicle source.",
           "poll_lock_state": "Automatic uses locked for a lock entity or off for a binary sensor with device class lock."
         }
+      },
+      "dashboard": {
+        "title": "Vehicle dashboard (optional)",
+        "description": "Personalise the Vehicle Ultra card. Upload your own exterior and top-view pictures, or enter existing /local/ paths. Choose only entities belonging to this vehicle. Tap an overlay to open its native Home Assistant control or detail dialog. Leave any fields blank to skip them.",
+        "data": {
+          "image_upload": "Upload side / exterior image",
+          "interior_image_upload": "Upload top-view / interior image",
+          "image": "Existing exterior image path (optional)",
+          "interior_image": "Existing top-view image path (optional)",
+          "display_lock": "Vehicle lock",
+          "doors": "Combined door status",
+          "headlights": "Headlights",
+          "front_left": "Front left door/window",
+          "front_right": "Front right door/window",
+          "rear_left": "Rear left door/window",
+          "rear_right": "Rear right door/window",
+          "hood": "Hood",
+          "trunk": "Trunk",
+          "cabin_temperature": "Cabin temperature",
+          "climate_control": "Climate control",
+          "front_left_seat": "Front left seat heating / ventilation",
+          "front_right_seat": "Front right seat heating / ventilation",
+          "rear_left_seat": "Rear left seat heating / ventilation",
+          "rear_right_seat": "Rear right seat heating / ventilation",
+          "charge_power": "Charging power",
+          "charge_target": "Charging target",
+          "charge_time": "Time until charged"
+        },
+        "data_description": {
+          "image": "Use a /local/ path if you already have an image in /config/www/. This takes precedence over an uploaded exterior image.",
+          "interior_image": "Use a /local/ path for an existing top-view image. This takes precedence over the uploaded image.",
+          "image_upload": "Choose the image from your device; it is stored by Home Assistant.",
+          "interior_image_upload": "Choose an overhead view (front of the car at the top).",
+          "climate_control": "Select the actual climate entity or switch for your car, not an unrelated device."
+        }
       }
     },
     "error": {
@@ -106,7 +143,9 @@
       "invalid_byd_device": "Select the telemetry and GPS interval entities from the same BYD device as the vehicle-ready sensor.",
       "wifi_pair": "Set both the car Wi-Fi name and the phone sensors, or leave both blank.",
       "invalid_single_device": "Choose an enabled polling Number entity for this vehicle.",
-      "unsupported_interval": "This number entity does not support the interval. Check its unit, minimum, maximum, and step."
+      "unsupported_interval": "This number entity does not support the interval. Check its unit, minimum, maximum, and step.",
+      "invalid_uploaded_image": "Choose an image uploaded through Home Assistant.",
+      "invalid_local_image": "Use a /local/ image path without parent-directory segments."
     },
     "abort": {
       "reconfigure_successful": "Vehicle setup updated."

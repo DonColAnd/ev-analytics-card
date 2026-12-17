@@ -459,6 +459,323 @@ class AnalyticsCard extends HTMLElement {
 
 }
 
+
+const ULTRA_FIELDS = {
+  vehicle: "Vehicle battery sensor (optional: pin one vehicle)",
+  lock: "Lock status", doors: "Door status", ignition: "Vehicle ready",
+  plug: "Charge cable", charging: "Charging status", charge_power: "Charging power",
+  charge_target: "Charge target", charge_time: "Charging time remaining",
+  cabin_temperature: "Cabin temperature", outdoor_temperature: "Outdoor temperature", location: "Vehicle GPS / location",
+  headlights: "Headlights", climate_control: "Climate control", front_left_seat: "Front left seat", front_right_seat: "Front right seat", rear_left_seat: "Rear left seat", rear_right_seat: "Rear right seat",
+  front_left: "Front left door / window", front_right: "Front right door / window",
+  rear_left: "Rear left door / window", rear_right: "Rear right door / window",
+  hood: "Hood", trunk: "Trunk",
+};
+const ULTRA_KEYS = ["lock","doors","ignition","plug","charging","charge_power","charge_target","charge_time",
+  "cabin_temperature","outdoor_temperature","location","headlights","climate_control","front_left_seat","front_right_seat","rear_left_seat","rear_right_seat","front_left","front_right","rear_left","rear_right","hood","trunk"];
+const ultraPattern = /^(sensor|binary_sensor|lock|cover|switch|number|input_number|input_boolean|climate|select|device_tracker|light|button)\.[a-z0-9_]+$/;
+const locationPattern = /^(device_tracker|sensor)\.[a-z0-9_]+$/;
+const localImage = /^\/local\/[^\s\\]+$/;
+const nativeImage = /^\/api\/image\/serve\/[a-zA-Z0-9_-]{1,128}\/original$/;
+const nativeMedia = /^media-source:\/\/image_upload\/([a-zA-Z0-9_-]{1,128})$/;
+function imagePath(value){
+  if(typeof value==="string"&&((localImage.test(value)&&!value.includes(".."))||nativeImage.test(value)))return value;
+  const match=typeof value?.media_content_id==="string"&&value.media_content_id.match(nativeMedia);
+  return match?"/api/image/serve/"+match[1]+"/original":null;
+}
+const INTERIOR_MARKERS = [
+  ["hood",50,9,"Hood"],["headlights",76,18,"Lights"],["front_left",14,33,"Door L"],["front_right",86,33,"Door R"],
+  ["front_left_seat",37,42,"Seat L"],["front_right_seat",63,42,"Seat R"],["cabin_temperature",50,28,"Cabin"],["climate_control",50,53,"Climate"],
+  ["rear_left",14,67,"Rear L"],["rear_right",86,67,"Rear R"],["rear_left_seat",37,72,"Seat RL"],["rear_right_seat",63,72,"Seat RR"],["trunk",50,90,"Trunk"],
+];
+const ULTRA_PAGES = [["overview","Overview","mdi:car-electric"],["interior","Interior","mdi:car-seat"],
+  ["insights","Insights","mdi:chart-line"],["charging","Charging","mdi:ev-station"],["location","Location","mdi:map-marker"]];
+
+export function validateUltra(config) {
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw new Error("Missing card configuration");
+  const check = (v, allowVehicle) => {
+    if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("Expected a vehicle configuration");
+    const result = {...v};
+    if (v.name !== undefined && typeof v.name !== "string") throw new Error("Name must be text");
+    for (const key of [...ULTRA_KEYS,...(allowVehicle ? ["vehicle"] : [])]) {
+      if (v[key] && (typeof v[key] !== "string" || !(key === "vehicle" ? entityPattern : key === "location" ? locationPattern : ultraPattern).test(v[key]))) {
+        throw new Error(key + " must be an entity ID");
+      }
+    }
+    for (const key of ["image","interior_image"]) {
+      if (v[key] && !imagePath(v[key])) throw new Error(key + " must be a /local/ path or a native HA upload");
+      const upload=v[key+"_upload"];
+      if(upload && !imagePath(upload))throw new Error(key+" upload must be an image stored by Home Assistant");
+    }
+    if (v.markers !== undefined) {
+      if (!Array.isArray(v.markers) || v.markers.length > 24) throw new Error("markers must be a list of up to 24 markers");
+      result.markers = v.markers.map(m => {
+        if (!m || typeof m.entity !== "string" || !ultraPattern.test(m.entity) ||
+            typeof m.label !== "string" || !m.label.trim() || (m.control!==undefined&&(typeof m.control!=="string"||!ultraPattern.test(m.control))) ||
+            ![m.x,m.y].every(n => typeof n === "number" && Number.isFinite(n) && n >= 5 && n <= 95)) {
+          throw new Error("Each marker needs an entity, label, and x/y between 5 and 95");
+        }
+        return {...m};
+      });
+    }
+    return result;
+  };
+  const out = check(config,true);
+  if (config.vehicles !== undefined) {
+    if (!config.vehicles || typeof config.vehicles !== "object" || Array.isArray(config.vehicles)) throw new Error("vehicles must be keyed by EV Analytics battery sensor ID");
+    out.vehicles = Object.fromEntries(Object.entries(config.vehicles).map(([id,v])=>{
+      if (!entityPattern.test(id)) throw new Error("vehicles key must be an EV Analytics battery sensor ID");
+      return [id, check(v,false)];
+    }));
+  }
+  return out;
+}
+
+export function ultraVehicles(hass, config={}) {
+  const groups = new Map();
+  for (const [id,state] of Object.entries(hass?.states ?? {})) {
+    const attr = state.attributes ?? {};
+    if (!entityPattern.test(id) || !attr.ev_analytics_vehicle || !attr.ev_analytics_key) continue;
+    if (!groups.has(attr.ev_analytics_vehicle)) groups.set(attr.ev_analytics_vehicle,{id:attr.ev_analytics_vehicle,entities:{}});
+    const group = groups.get(attr.ev_analytics_vehicle);
+    group.entities[attr.ev_analytics_key] = id;
+    if (attr.ev_analytics_key === "soc") {
+      group.name = attr.ev_analytics_name || attr.friendly_name?.replace(/ Battery level$/i,"") || id;
+      group.sources = Object.fromEntries(Object.entries(attr.ev_analytics_sources ?? {}).filter(([k,v])=>ULTRA_KEYS.includes(k)&&typeof v==="string"&&(k==="location"?locationPattern:ultraPattern).test(v)));
+      for(const field of ["image","interior_image"]){const path=imagePath(attr.ev_analytics_images?.[field]);if(path)group.sources[field]=path;}
+    }
+  }
+  let result = [...groups.values()].filter(g=>g.entities.soc);
+  if (config.vehicle) result = result.filter(g=>g.entities.soc===config.vehicle);
+  return result.map(g=>{
+    const settings = { ...g.sources, ...(result.length===1 ? Object.fromEntries(Object.entries(config).filter(([k])=>k!=="vehicles"&&k!=="vehicle"&&k!=="type")) : {}),
+      ...config.vehicles?.[g.entities.soc] };
+    for(const field of ["image","interior_image"]){const override=(result.length===1?config[field+"_upload"]:null)||config.vehicles?.[g.entities.soc]?.[field+"_upload"];const overridePath=imagePath(override);if(overridePath&&!((result.length===1&&config[field])||config.vehicles?.[g.entities.soc]?.[field]))settings[field]=overridePath;else if(settings[field])settings[field]=imagePath(settings[field]);}
+    return {...g,settings,name:settings.name||g.name};
+  }).sort((a,b)=>a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+}
+
+
+export function locationAvailable(hass,entity){
+  const state=hass?.states?.[entity];
+  if(!state||["unknown","unavailable",""].includes(state.state))return false;
+  const lat=numberOf(state.attributes?.latitude), lon=numberOf(state.attributes?.longitude);
+  return lat!==null&&lon!==null&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
+}
+export function locationMapConfig(entity){
+  if(typeof entity!=="string"||!/^(device_tracker|sensor)\.[a-z0-9_]+$/.test(entity))throw new Error("Select a vehicle GPS tracker or sensor with coordinates");
+  return {type:"map",entities:[{entity,label_mode:"icon"}],aspect_ratio:"4:5",default_zoom:15,
+    theme_mode:"auto",hours_to_show:0,show_all:false,fit_zones:false,auto_fit:true};
+}
+
+export function swipeDirection(dx,dy) {
+  return Math.abs(dx)>=45 && Math.abs(dx)>Math.abs(dy)*1.5 ? (dx<0?1:-1) : 0;
+}
+
+const ultraCSS = [
+  ":host{display:block;color:var(--primary-text-color,#202124);--accent:var(--primary-color,#1689b9)}",
+  "*{box-sizing:border-box}ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff))}",
+  ".shell{padding:16px;display:grid;gap:12px;min-width:0}.section-label{font-size:.67rem;letter-spacing:.14em;text-transform:uppercase;color:var(--secondary-text-color,#777);font-weight:650}",
+  ".head{display:flex;align-items:center;justify-content:space-between;gap:8px}.head h2{margin:4px 0 0;font-size:1.55rem;font-weight:650;line-height:1.2;overflow-wrap:anywhere}",
+  ".badge{font-size:.72rem;border-radius:20px;padding:5px 9px;border:1px solid var(--divider-color,#aaa);white-space:nowrap;color:var(--secondary-text-color,#777)}",
+  ".cars,.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:2px}.cars:empty{display:none}.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-radius:14px;background:var(--secondary-background-color,rgba(127,127,127,.09));padding:4px}",
+  "button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:10px;padding:8px;min-height:44px;min-width:0}button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.cars button{white-space:nowrap;border-color:var(--divider-color,#aaa);flex:none}.cars button[aria-pressed=true],.tabs button[aria-selected=true]{background:var(--card-background-color,rgba(127,127,127,.16));color:var(--accent);border-color:var(--accent)}",
+  ".tabs button{display:grid;justify-items:center;align-content:center;font-size:.73rem;gap:3px;padding:6px 2px}.tabs ha-icon{--mdc-icon-size:20px}.page{min-height:260px;touch-action:pan-y;display:grid;gap:12px;align-content:start;min-width:0}",
+  ".hero{border-radius:16px;background:radial-gradient(ellipse at 50% 70%,rgba(127,127,127,.18),transparent 68%),var(--secondary-background-color,rgba(127,127,127,.06));padding:8px;display:grid;place-items:center;min-height:160px}.hero img{width:100%;height:auto;max-height:250px;object-fit:contain;display:block}.hero ha-icon{--mdc-icon-size:106px;opacity:.5;margin:22px}",
+  ".chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr));gap:7px}.chip{text-align:start;border:1px solid var(--divider-color,#aaa);border-radius:12px;padding:7px;display:grid;gap:3px;min-width:0;align-content:start}.chip ha-icon{color:var(--accent);--mdc-icon-size:18px}.small{color:var(--secondary-text-color,#777);font-size:.75rem;line-height:1.3}.state{font-size:.88rem;font-weight:600;overflow-wrap:anywhere}",
+  ".battery{display:grid;gap:9px;border:1px solid var(--divider-color,#aaa);border-radius:16px;padding:13px}.battery-head{display:flex;justify-content:space-between;align-items:end;gap:8px}.big{font-size:2rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums}.right{text-align:right}.bar{height:10px;border-radius:100px;background:var(--divider-color,#ddd);overflow:hidden}.fill{height:100%;background:linear-gradient(90deg,#1689b9,#39b78b);border-radius:100px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}.metric{text-align:start;border:1px solid var(--divider-color,#aaa);padding:11px;border-radius:12px;display:grid;gap:6px}.metric-value{font-size:1.1rem;font-weight:650;overflow-wrap:anywhere}",
+  ".page.map-page{touch-action:auto}.map-slot{min-width:0;overflow:hidden;border-radius:14px}.map-slot:empty{display:none}",
+  ".dots{display:flex;align-items:center;justify-content:center;gap:5px}.dot{width:44px;min-height:44px;display:grid;place-items:center}.dot span{width:8px;height:8px;border-radius:10px;background:var(--divider-color,#999)}.dot[aria-current=true] span{width:20px;background:var(--accent)}.dots .arrow{font-size:1.3rem}.dots button:disabled{opacity:.35;cursor:default}",
+  ".interior{position:relative;margin:0 auto;width:min(100%,360px);border-radius:18px;overflow:hidden;background:var(--secondary-background-color,rgba(127,127,127,.07))}.interior img{width:100%;display:block;height:auto}.marker{position:absolute;transform:translate(-50%,-50%);background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#aaa);box-shadow:0 2px 6px #0003;border-radius:16px;padding:4px 7px;min-width:42px;max-width:42%;text-align:center;overflow-wrap:anywhere;line-height:1.15;display:grid;gap:3px;font-size:.7rem;min-height:44px}.inside-list{display:grid;gap:8px}.hint{font-size:.83rem;color:var(--secondary-text-color,#777);line-height:1.4;margin:0}",
+  "details{border:1px solid var(--divider-color,#aaa);border-radius:12px;padding:10px}summary{cursor:pointer;font-size:.88rem;font-weight:600}details p{margin:8px 0 0}ev-trip-analytics,ev-energy-statistics{display:block;min-width:0}ev-trip-analytics::part(card){box-shadow:none}",
+  ".metrics:empty,.chips:empty{display:none}[hidden]{display:none!important}@media(max-width:350px){.shell{padding:10px}.tabs button{font-size:.67rem}.big{font-size:1.65rem}}"
+].join("\n");
+
+const carIllustration = "data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="270" viewBox="0 0 640 270"><defs><linearGradient id="body" x1="0" x2="0.8" y1="0" y2="1"><stop stop-color="#b2c2d2"/><stop offset=".46" stop-color="#718ba4"/><stop offset="1" stop-color="#314960"/></linearGradient><linearGradient id="glass" x2="1" y2="1"><stop stop-color="#8da7bd"/><stop offset="1" stop-color="#182e40"/></linearGradient></defs><ellipse cx="320" cy="229" rx="270" ry="17" fill="#192b3a" opacity=".17"/><path d="M56 185q-6-35 22-53l83-14 54-57q18-17 57-21l135-3q32 2 61 19l69 60 41 13q20 16 21 51l-9 24H50z" fill="url(#body)" stroke="#314960" stroke-width="2"/><path d="M183 115l49-48q17-13 47-15h54l-15 63zm154 0 12-64h58q25 4 48 19l54 45z" fill="url(#glass)" stroke="#526e86" stroke-width="2"/><path d="M321 123v66m167-64-10 48M63 155l57-8m422 1 36 4" stroke="#263b50" stroke-opacity=".65" stroke-width="3" fill="none"/><path d="M66 141l47-10-2 12-43 11z" fill="#d9f9ff"/><path d="M551 132l28 8 6 13-34-5z" fill="#f57b81"/><path d="M77 193h487" stroke="#273d50" stroke-width="10" stroke-linecap="round"/><g fill="#203040" stroke="#314960" stroke-width="4"><circle cx="158" cy="197" r="44"/><circle cx="492" cy="197" r="44"/></g><g fill="#8195a9" stroke="#c5cfd7" stroke-width="4"><circle cx="158" cy="197" r="26"/><circle cx="492" cy="197" r="26"/></g><g fill="#415b72"><circle cx="158" cy="197" r="10"/><circle cx="492" cy="197" r="10"/></g><path d="M262 134h24m103 0h24" stroke="#c5d5e0" stroke-width="4" stroke-linecap="round"/></svg>`);
+function fallbackCar(){const image=elem("img");image.src=carIllustration;image.alt="Generic vehicle illustration";return image;}
+function icon(name){const node=elem("ha-icon");node.setAttribute("icon",name);node.setAttribute("aria-hidden","true");return node;}
+function action(label,cls,click){const b=elem("button",undefined,cls);b.type="button";b.setAttribute("aria-label",label);b.addEventListener("click",click);return b;}
+function formatUltra(hass,entity) {
+  const state=hass?.states?.[entity];
+  if (!state || ["unknown","unavailable",""].includes(state.state)) return "—";
+  if (typeof hass.formatEntityState==="function") {
+    try { return hass.formatEntityState(state); } catch { /* use fallback */ }
+  }
+  const device=state.attributes?.device_class;
+  if (["on","off"].includes(state.state)) {
+    const on=state.state==="on", names={lock:["Unlocked","Locked"],door:["Open","Closed"],window:["Open","Closed"],garage_door:["Open","Closed"],plug:["Connected","Disconnected"],battery_charging:["Charging","Not charging"]};
+    return names[device]?.[on?0:1] ?? (on?"On":"Off");
+  }
+  let value=state.state;
+  const n=numberOf(value);
+  if(n!==null) {
+    try{value=new Intl.NumberFormat(hass?.locale?.language||hass?.language,{maximumFractionDigits:1}).format(n);}catch{value=String(n);}
+  }
+  return [value,state.attributes?.unit_of_measurement].filter(Boolean).join(" ");
+}
+
+class UltraCard extends HTMLElement {
+  constructor(){
+    super();this.pageIndex=0;
+    const root=this.attachShadow({mode:"open"}), shell=elem("ha-card"), body=elem("div",undefined,"shell");
+    this.header=elem("div",undefined,"head");this.cars=elem("div",undefined,"cars");this.tabs=elem("div",undefined,"tabs");this.tabs.setAttribute("role","tablist");
+    this.panel=elem("div",undefined,"page");this.panel.setAttribute("role","tabpanel");
+    this.dots=elem("div",undefined,"dots");body.append(this.header,this.cars,this.tabs,this.panel,this.dots);shell.append(body);root.append(elem("style",ultraCSS),shell);
+    this.panel.addEventListener("pointerdown",e=>{if(e.isPrimary===false||e.button!==0||e.composedPath?.().some(n=>["BUTTON","SUMMARY","TABLE","A","INPUT"].includes(n.tagName)||n.hasAttribute?.("data-no-swipe")))return;this.drag={id:e.pointerId,x:e.clientX,y:e.clientY};});
+    this.panel.addEventListener("pointerup",e=>{const d=this.drag;this.drag=null;if(d&&d.id===e.pointerId){const step=swipeDirection(e.clientX-d.x,e.clientY-d.y);if(step)this.go(this.pageIndex+step);}});
+    for(const kind of ["pointercancel","pointerleave"])this.panel.addEventListener(kind,()=>{this.drag=null;});
+    this.tabs.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();this.go(e.key==="Home"?0:e.key==="End"?ULTRA_PAGES.length-1:this.pageIndex+(e.key==="ArrowRight"?1:-1));this.tabs.children[this.pageIndex]?.focus();});
+  }
+  static getStubConfig(){return {};}
+  static getConfigForm(){
+    const schema=[{name:"name",selector:{text:{}}},{name:"image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"interior_image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"image",selector:{text:{}}},{name:"interior_image",selector:{text:{}}}];
+    for(const [name] of Object.entries(ULTRA_FIELDS))schema.push({name,selector:{entity:{filter:[{domain:name==="vehicle"?["sensor"]:name==="location"?["device_tracker","sensor"]:["sensor","binary_sensor","lock","cover","switch","number","input_number","input_boolean","climate","select","device_tracker","light","button"]}]}}});
+    return {schema,computeLabel:({name})=>ULTRA_FIELDS[name]??({name:"Vehicle name (single car)",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior image (/local/…)",interior_image:"Existing top-view image (/local/…)"}[name]??name)};
+  }
+  getCardSize(){return 7;}
+  setConfig(config){this.config=validateUltra(config);this.navKey=null;this.contentKey=null;this.update();}
+  set hass(hass){this._hass=hass;this.update();}
+  go(index){
+    const next=Math.max(0,Math.min(ULTRA_PAGES.length-1,index));
+    if(next===this.pageIndex)return;
+    const direction=next>this.pageIndex?1:-1;this.pageIndex=next;this.update();
+    if(this.panel.animate&&!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches){
+      this.transition?.cancel();
+      this.transition=this.panel.animate([{transform:"translateX("+(direction*18)+"px)",opacity:.65},{transform:"translateX(0)",opacity:1}],{duration:180,easing:"ease-out"});
+    }
+  }
+
+  moreInfo(entity){
+    if(this._hass?.states?.[entity])this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));
+  }
+  clearLocation(){
+    this.mapToken=null;this.mapCard=null;this.mapKey=null;this.mapStatus=null;
+  }
+  updateLocation(group){
+    const entity=group.settings.location,hass=this._hass;
+    const available=locationAvailable(hass,entity);
+    const key=JSON.stringify([group.id,entity,available]);
+    if(this.mapKey!==key){
+      this.clearLocation();this.mapKey=key;this.contentKey=null;
+      this.childrenCards=[];
+      this.mapSlot=elem("div",undefined,"map-slot");
+      this.mapSlot.setAttribute("data-no-swipe","true");
+      this.mapStatus=elem("p",undefined,"hint");
+      this.panel.replaceChildren(this.mapSlot,this.mapStatus);
+      if(!entity)this.mapStatus.textContent="Select this vehicle’s GPS tracker in EV Analytics setup or in the card editor.";
+      else if(!available)this.mapStatus.textContent="No valid GPS position is currently available from the selected entity.";
+      else {
+        this.mapStatus.textContent="Loading vehicle location…";
+        this.mapToken={};
+        this.mountLocation(this.mapToken,entity);
+      }
+    }
+    if(this.mapCard){
+      this.mapCard.hass=hass;
+      this.updateMapStatus(entity);
+    }
+  }
+  updateMapStatus(entity){
+    const changed=this._hass?.states?.[entity]?.last_updated;
+    const timestamp=dateText(changed,this._hass?.locale?.language||this._hass?.language,this._hass?.config?.time_zone);
+    this.mapStatus.textContent=(timestamp?"GPS entity last updated in Home Assistant: "+timestamp+". ":"")+"Shows the reported position, not a live GPS feed. No route history is requested.";
+  }
+  async mountLocation(token,entity){
+    try{
+      if(typeof window.loadCardHelpers!=="function")throw new Error("Map helper unavailable");
+      const helpers=await window.loadCardHelpers();
+      if(token!==this.mapToken)return;
+      const map=helpers.createCardElement(locationMapConfig(entity));
+      map.hass=this._hass;
+      this.mapSlot.replaceChildren(map);this.mapCard=map;
+      this.updateMapStatus(entity);
+    }catch{
+      if(token===this.mapToken)this.mapStatus.textContent="Could not load the native Home Assistant map. Check the selected GPS entity and reload the dashboard.";
+    }
+  }
+
+  update(){
+    if(!this.config)return;
+    const vehicles=ultraVehicles(this._hass,this.config);
+    const group=vehicles.find(g=>g.id===this.selected)??vehicles[0];this.selected=group?.id;
+    const key=JSON.stringify([vehicles.map(g=>[g.id,g.name]),this.selected,this.pageIndex]);
+    if(key!==this.navKey){
+      this.navKey=key;
+      const title=elem("div");title.append(elem("div","EV Analytics / Garage","section-label"),elem("h2",group?.name??"Vehicle Ultra"));
+      this.header.replaceChildren(title,elem("span","EV","badge"));
+      this.cars.replaceChildren(...(vehicles.length>1?vehicles.map(g=>{const b=action(g.name,"",()=>{this.selected=g.id;this.update();});b.textContent=g.name;b.setAttribute("aria-pressed",String(g.id===this.selected));return b;}):[]));
+      this.tabs.replaceChildren(...ULTRA_PAGES.map(([id,label,ico],i)=>{const b=action(label,"",()=>this.go(i));b.append(icon(ico),elem("span",label));b.setAttribute("role","tab");b.setAttribute("aria-selected",String(i===this.pageIndex));b.tabIndex=i===this.pageIndex?0:-1;return b;}));
+      const prev=action("Previous page","arrow",()=>this.go(this.pageIndex-1));prev.textContent="‹";prev.disabled=this.pageIndex===0;
+      const next=action("Next page","arrow",()=>this.go(this.pageIndex+1));next.textContent="›";next.disabled=this.pageIndex===ULTRA_PAGES.length-1;
+      this.dots.replaceChildren(prev,...ULTRA_PAGES.map(([,label],i)=>{const b=action(label,"dot",()=>this.go(i));b.append(elem("span"));b.setAttribute("aria-current",String(i===this.pageIndex));return b;}),next);
+      this.panel.setAttribute("aria-label",ULTRA_PAGES[this.pageIndex][1]);
+    }
+    this.panel.setAttribute("class",this.pageIndex===4?"page map-page":"page");
+    if(this.pageIndex!==4||!group)this.clearLocation();
+    if(!group){this.contentKey=null;this.childrenCards=[];this.panel.replaceChildren(elem("p","Set up EV Analytics for at least one vehicle. If a vehicle battery sensor is selected, it must come from EV Analytics.","hint"));return;}
+    if(this.pageIndex===4){this.updateLocation(group);return;}
+    const settings=group.settings, ids=group.entities,hass=this._hass;
+    const panelKey=JSON.stringify([group.id,this.pageIndex,settings,ids]);
+    if(this.pageIndex===2){
+      if(this.contentKey!==panelKey){this.contentKey=panelKey;this.childrenCards=[];
+        for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,duration:ids.trip_duration,trip_history:ids.trip_history}],
+          ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]) {
+          const card=document.createElement(tag);card.setConfig(cfg);this.childrenCards.push(card);
+        }
+        this.panel.replaceChildren(...this.childrenCards);
+      }
+      for(const card of this.childrenCards)card.hass=hass;
+      return;
+    }
+    this.childrenCards=[];
+    const values=Object.fromEntries([...new Set([...Object.values(ids),...ULTRA_KEYS.map(k=>settings[k]),...(settings.markers??[]).map(m=>m.entity)].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
+    const attrs=hass?.states?.[ids.range]?.attributes??{};
+    const dataKey=JSON.stringify([panelKey,values,attrs.range_basis,attrs.full_range,attrs.factory_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c]);
+    if(this.contentKey===dataKey)return;
+    const keepOpen=this.lastPanel===panelKey&&this.rangeDetails?.open;
+    this.contentKey=dataKey;this.lastPanel=panelKey;this.panel.replaceChildren();
+    const chips=(items)=>{const row=elem("div",undefined,"chips");for(const [field,label,ico] of items){
+      if(!settings[field])continue;const chip=action(label+" details","chip",()=>this.moreInfo(settings[field]));chip.append(icon(ico),elem("div",label,"small"),elem("div",values[settings[field]],"state"));row.append(chip);
+    }return row;};
+    const metrics=(items)=>{const row=elem("div",undefined,"metrics");for(const [label,id] of items){if(!id)continue;const box=elem("div",undefined,"metric");box.append(elem("div",label,"small"),elem("div",values[id],"metric-value"));row.append(box);}return row;};
+    const battery=()=>{
+      const b=elem("div",undefined,"battery"),heading=elem("div",undefined,"battery-head");
+      const soc=read(hass,ids.soc),valid=soc.value!==null&&soc.value<=100&&(!soc.unit||soc.unit==="%");
+      const left=elem("div"),right=elem("div",undefined,"right");left.append(elem("div","Battery","small"),elem("div",valid?values[ids.soc]:"—","big"));right.append(elem("div","Realistic range","small"),elem("div",values[ids.range]??"—","big"));
+      heading.append(left,right);b.append(heading);if(valid){const track=elem("div",undefined,"bar"),fill=elem("div",undefined,"fill");fill.setAttribute("style","width:"+soc.value+"%");track.setAttribute("role","progressbar");track.setAttribute("aria-label","Battery");track.setAttribute("aria-valuenow",soc.value);track.setAttribute("aria-valuemin","0");track.setAttribute("aria-valuemax","100");track.append(fill);b.append(track);}return b;
+    };
+    if(this.pageIndex===0){
+      const statuses=chips([["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["ignition","Ready","mdi:power"],["plug","Cable","mdi:power-plug"],["charging","Charging","mdi:lightning-bolt"]]);if(statuses.children.length)this.panel.append(statuses);
+      const hero=elem("div",undefined,"hero");if(settings.image){const img=elem("img");img.src=settings.image;img.alt=group.name;img.addEventListener("error",()=>hero.replaceChildren(fallbackCar()));hero.append(img);}else hero.append(fallbackCar());
+      this.panel.append(hero,battery(),metrics([["Odometer",ids.odometer],["Since last charge",ids.since_charge]]));
+      this.rangeDetails=elem("details");this.rangeDetails.open=!!keepOpen;
+      const details=elem("summary","Why this range?");this.rangeDetails.append(details,elem("p",RANGE_BASIS[attrs.range_basis]??"Uses the EV Analytics range sensor.","hint"));
+      if(numberOf(attrs.full_range)!==null)this.rangeDetails.append(elem("p","Equivalent at 100%: "+Math.round(attrs.full_range)+" km","hint"));
+      if(numberOf(attrs.factory_range)!==null)this.rangeDetails.append(elem("p","Vehicle-reported range: "+Math.round(attrs.factory_range)+" km","hint"));
+      if(numberOf(attrs.learned_ranges)!==null)this.rangeDetails.append(elem("p","Learning samples: "+attrs.learned_ranges,"hint"));
+      if(attrs.range_basis==="learned_temperature"&&numberOf(attrs.comparable_temperature_samples)!==null)this.rangeDetails.append(elem("p","Similar-temperature samples: "+attrs.comparable_temperature_samples,"hint"));
+      if(numberOf(attrs.outside_temperature_c)!==null)this.rangeDetails.append(elem("p","Outdoor temperature: "+attrs.outside_temperature_c+" °C","hint"));
+      this.panel.append(this.rangeDetails);
+    }else if(this.pageIndex===1){
+      const markers=[...INTERIOR_MARKERS.filter(([k])=>settings[k]).map(([k,x,y,label])=>({label,entity:settings[k],x,y})),...(settings.markers??[])];
+      if(settings.interior_image){const frame=elem("div",undefined,"interior"),img=elem("img");img.src=settings.interior_image;img.alt=group.name+" interior";frame.append(img);
+        for(const m of markers){const badge=action(m.label+" details","marker",()=>this.moreInfo(m.control??m.entity));badge.setAttribute("style","left:"+m.x+"%;top:"+m.y+"%");badge.append(elem("span",m.label,"small"),elem("strong",values[m.entity]??"—"));frame.append(badge);}
+        img.addEventListener("error",()=>{frame.hidden=true;});this.panel.append(frame);
+      }
+      if(markers.length){
+        const tiles=elem("div",undefined,"metrics");
+        for(const m of markers){const tile=action(m.label+" details","metric",()=>this.moreInfo(m.control??m.entity));tile.append(elem("div",m.label,"small"),elem("div",values[m.entity]??"—","metric-value"));tiles.append(tile);}
+        this.panel.append(tiles,elem("p","Tap a marker to open its Home Assistant detail or control dialog.","hint"));
+      }
+      else this.panel.append(elem("p","Add interior entities in the card editor. An optional top-view image displays their live status as overlays.","hint"));
+    }else{
+      this.panel.append(battery(),chips([["charging","Charging","mdi:lightning-bolt"],["plug","Cable","mdi:power-plug"]]),metrics([["Charging power",settings.charge_power],["Target",settings.charge_target],["Time remaining",settings.charge_time],["Outdoor temperature",settings.outdoor_temperature]]));
+      if(!settings.charge_power&&!settings.charge_time&&!settings.charge_target)this.panel.append(elem("p","Map optional charging sensors in the card editor for live power, target and remaining time.","hint"));
+      this.panel.append(elem("p","Displays vehicle data only. No charging or vehicle commands are sent automatically.","hint"));
+    }
+  }
+}
+
 export function registerCards(registry = window.customElements) {
   for (const [kind, { tag, title, description }] of Object.entries(DEFINITIONS)) {
     if (!registry.get(tag)) {
@@ -469,5 +786,8 @@ export function registerCards(registry = window.customElements) {
       window.customCards.push({ type: tag, name: "EV Analytics: " + title, description, preview: true });
     }
   }
+  const tag = "ev-vehicle-ultra";
+  if (!registry.get(tag)) registry.define(tag, UltraCard);
+  if (!window.customCards.some(card => card.type === tag)) window.customCards.push({type:tag,name:"EV Analytics: Vehicle Ultra",description:"Multi-vehicle garage with swipeable overview, interior, insights, charging and location",preview:true});
 }
 if (typeof window !== "undefined" && window.customElements) registerCards();
