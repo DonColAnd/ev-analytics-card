@@ -353,3 +353,42 @@ test("Studio never sends a direct vehicle service and maps only this vehicle's s
  card.markerNodes.find(m=>m.id==="climate_control").button.listeners.click();assert.equal(event.detail.entityId,"climate.a");
  card.cars.children[1].listeners.click();card.markerNodes.find(m=>m.id==="climate_control").button.listeners.click();assert.equal(event.detail.entityId,"climate.b");
 });
+
+test("Ultra moves the range explanation to Insights and updates it only for the selected vehicle",()=>{
+  const mk=(key,id,value,unit,attrs={})=>({state:String(value),attributes:{ev_analytics_key:key,ev_analytics_vehicle:id,ev_analytics_name:id,unit_of_measurement:unit,...attrs}});
+  const h={...hass,states:{"sensor.a":mk("soc","A",75,"%"),"sensor.b":mk("soc","B",40,"%"),
+    "sensor.ra":mk("range","A",200,"km",{range_basis:"learned",full_range:267}),
+    "sensor.rb":mk("range","B",120,"km",{range_basis:"starting_value",full_range:300})}};
+  const C=registry.get("ev-vehicle-ultra"),card=new C();card.setConfig({});card.hass=h;
+  assert.doesNotMatch(text(card.panel),/Why this range/);assert.match(text(card.panel),/200 km/);
+  card.go(2);assert.match(text(card.panel),/Why this range/);assert.match(text(card.rangeDetails),/267 km/);
+  card.rangeDetails.open=true;const original=card.rangeDetails;
+  card.hass={...h,states:{...h.states,"sensor.ra":mk("range","A",201,"km",{range_basis:"learned",full_range:268})}};
+  assert.equal(card.rangeDetails,original);assert.equal(card.rangeDetails.open,true);assert.match(text(card.rangeDetails),/268 km/);
+  card.cars.children[1].listeners.click();assert.match(text(card.rangeDetails),/300 km/);assert.doesNotMatch(text(card.rangeDetails),/268 km/);
+  card.setConfig({hide_range_explanation:true});assert.doesNotMatch(text(card.panel),/Why this range/);assert.equal(card.childrenCards.length,2);
+  card.go(0);assert.match(text(card.panel),/120 km/);
+  card.setConfig({hide_range_explanation:false});card.go(2);assert.match(text(card.panel),/Why this range/);
+  assert.ok(C.getConfigForm().schema.some(x=>x.name==="hide_range_explanation"&&x.selector.boolean));
+});
+
+test("Studio hides only its range explanation, not forecast, battery, controls, or analytics",()=>{
+  const mk=(key,id,value,unit,attrs={})=>({state:String(value),attributes:{ev_analytics_key:key,ev_analytics_vehicle:id,ev_analytics_name:id,unit_of_measurement:unit,...attrs}});
+  const h={...hass,states:{"sensor.a":mk("soc","A",75,"%"),"sensor.b":mk("soc","B",40,"%"),"sensor.ra":mk("range","A",200,"km",{range_basis:"learned",full_range:267}),"sensor.rb":mk("range","B",120,"km",{range_basis:"starting_value",full_range:300})}};
+  const C=registry.get("ev-vehicle-studio"),card=new C();card.setConfig({});card.hass=h;
+  assert.doesNotMatch(text(card.overview),/Why this range/);assert.match(text(card.overview),/200 km/);assert.match(text(card.rangePanel),/Why this range/);
+  card.setConfig({hide_range_explanation:true});assert.doesNotMatch(text(card.rangePanel),/Why this range/);assert.match(text(card.rangePanel),/267 km/);
+  assert.equal(card.track.children.length,2);assert.equal(card.childCards.length,2);
+  card.cars.children[1].listeners.click();assert.doesNotMatch(text(card.rangePanel),/Why this range/);assert.match(text(card.rangePanel),/300 km/);
+  card.setConfig({hide_range_explanation:false});assert.match(text(card.rangePanel),/Why this range/);
+  assert.ok(C.getConfigForm().schema.some(x=>x.name==="hide_range_explanation"&&x.selector.boolean));
+});
+
+test("Standalone Vehicle Overview can independently hide and restore its range details",()=>{
+  const C=registry.get("ev-vehicle-overview"),card=new C();
+  card.setConfig({range:"sensor.range"});card.hass={...hass,states:{"sensor.range":state("180","km")}};
+  assert.equal(card.details.hidden,false);
+  card.setConfig({range:"sensor.range",hide_range_explanation:true});assert.equal(card.details.hidden,true);assert.match(text(card.list),/180 km/);
+  card.setConfig({range:"sensor.range",hide_range_explanation:false});assert.equal(card.details.hidden,false);
+  assert.ok(C.getConfigForm().schema.some(x=>x.name==="hide_range_explanation"&&x.selector.boolean));
+});

@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.0";
+import { createStudioCard } from "./studio-card.js?v=0.8.1";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -252,7 +252,7 @@ class AnalyticsCard extends HTMLElement {
     for (const name of Object.keys(def.fields)) {
       schema.push({ name, selector: { entity: { filter: [{ domain: ["sensor", "input_number"] }] } } });
     }
-    if (kind === "vehicle") schema.push({ name: "image", selector: { text: {} } });
+    if (kind === "vehicle") schema.push({ name: "image", selector: { text: {} } }, { name: "hide_range_explanation", selector: { boolean: {} } });
     if (kind === "trip") schema.push(
       { name: "price_per_kwh", selector: { number: { min: 0, step: 0.001, mode: "box" } } },
       { name: "currency", selector: { text: {} } },
@@ -261,7 +261,7 @@ class AnalyticsCard extends HTMLElement {
       { name: "period", selector: { select: { options: ["day", "week", "month"], mode: "dropdown" } } },
       { name: "days_to_show", selector: { number: { min: 1, max: 730, step: 1, mode: "box" } } },
     );
-    const extra = { name: "Title", image: "Vehicle image (/local/…)", price_per_kwh: "Price per kWh (estimate)",
+    const extra = { name: "Title", image: "Vehicle image (/local/…)", hide_range_explanation: "Hide range explanation", price_per_kwh: "Price per kWh (estimate)",
       currency: "Currency code (default EUR)", period: "Chart period", days_to_show: "History window (days)" };
     return { schema, computeLabel: ({ name }) => def.fields[name] ?? extra[name] ?? name };
   }
@@ -377,7 +377,7 @@ class AnalyticsCard extends HTMLElement {
     const rangeAttrs = kind === "vehicle" && c.range ? hass?.states?.[c.range]?.attributes : null;
     const trips = c.trip_history ? readTripHistory(hass,c.trip_history) : [];
     const comparison = kind === "energy" ? compareTemperatures(trips) : [];
-    const key = JSON.stringify([metrics, message, lang, tz, rangeAttrs, trips, c.range, c.trip_history]);
+    const key = JSON.stringify([metrics, message, lang, tz, rangeAttrs, trips, c.range, c.trip_history, c.hide_range_explanation]);
     if (key === this.lastRender) return;
     this.lastRender = key;
     this.list.replaceChildren(...metrics.map(([label, m]) => {
@@ -397,7 +397,7 @@ class AnalyticsCard extends HTMLElement {
       const n = numberOf(raw);
       return n === null ? "—" : format.format(n) + " " + unit;
     };
-    this.details.hidden = kind === "vehicle" ? !config.range : !config.trip_history;
+    this.details.hidden = kind === "vehicle" ? !config.range || config.hide_range_explanation === true : !config.trip_history;
     if (this.details.hidden) return;
     if (kind === "vehicle") {
       this.detailTitle.textContent = "Why this range?";
@@ -629,6 +629,7 @@ const ultraCSS = [
   ".battery{display:grid;gap:9px;border:1px solid var(--divider-color,#aaa);border-radius:16px;padding:13px}.battery-head{display:flex;justify-content:space-between;align-items:end;gap:8px}.big{font-size:2rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums}.right{text-align:right}.bar{height:10px;border-radius:100px;background:var(--divider-color,#ddd);overflow:hidden}.fill{height:100%;background:linear-gradient(90deg,#1689b9,#39b78b);border-radius:100px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}.metric{text-align:start;border:1px solid var(--divider-color,#aaa);padding:11px;border-radius:12px;display:grid;gap:6px}.metric-value{font-size:1.1rem;font-weight:650;overflow-wrap:anywhere}",
   ".price-editor{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;margin-top:8px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{font:inherit;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#999);border-radius:8px;padding:8px;min-width:0}.price-editor button{color:var(--accent)}",
   ".page.map-page{touch-action:auto}.map-slot{min-width:0;overflow:hidden;border-radius:14px}.map-slot:empty{display:none}",
+  ".overview-page .hero{background:radial-gradient(ellipse at 50% 70%,rgba(127,127,127,.10),transparent 72%)}.overview-page .chip{border-color:transparent;text-align:center;justify-items:center}.overview-page .battery{border:0;padding:4px 3px 8px}.overview-page .metric{border:0;padding:8px 3px;border-top:1px solid var(--divider-color,#aaa);border-radius:0}",
   ".dots{display:flex;align-items:center;justify-content:center;gap:5px}.dot{width:44px;min-height:44px;display:grid;place-items:center}.dot span{width:8px;height:8px;border-radius:10px;background:var(--divider-color,#999)}.dot[aria-current=true] span{width:20px;background:var(--accent)}.dots .arrow{font-size:1.3rem}.dots button:disabled{opacity:.35;cursor:default}",
   ".interior{position:relative;margin:0 auto;width:min(100%,360px);border-radius:18px;overflow:hidden;background:var(--secondary-background-color,rgba(127,127,127,.07))}.interior img{width:100%;display:block;height:auto}.marker{position:absolute;transform:translate(-50%,-50%);background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#aaa);box-shadow:0 2px 6px #0003;border-radius:16px;padding:4px 7px;min-width:42px;max-width:42%;text-align:center;overflow-wrap:anywhere;line-height:1.15;display:grid;gap:3px;font-size:.7rem;min-height:44px}.inside-list{display:grid;gap:8px}.hint{font-size:.83rem;color:var(--secondary-text-color,#777);line-height:1.4;margin:0}",
   "details{border:1px solid var(--divider-color,#aaa);border-radius:12px;padding:10px}summary{cursor:pointer;font-size:.88rem;font-weight:600}details p{margin:8px 0 0}ev-trip-analytics,ev-energy-statistics{display:block;min-width:0}ev-trip-analytics::part(card){box-shadow:none}",
@@ -675,8 +676,9 @@ class UltraCard extends HTMLElement {
   static getStubConfig(){return {};}
   static getConfigForm(){
     const schema=[{name:"name",selector:{text:{}}},{name:"image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"interior_image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"image",selector:{text:{}}},{name:"interior_image",selector:{text:{}}}];
+    schema.push({name:"hide_range_explanation",selector:{boolean:{}}});
     for(const [name] of Object.entries(ULTRA_FIELDS))schema.push({name,selector:{entity:{filter:[{domain:name==="vehicle"?["sensor"]:name==="location"?["device_tracker","sensor"]:["sensor","binary_sensor","lock","cover","switch","number","input_number","input_boolean","climate","select","device_tracker","light","button"]}]}}});
-    return {schema,computeLabel:({name})=>ULTRA_FIELDS[name]??({name:"Vehicle name (single car)",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior image (/local/…)",interior_image:"Existing top-view image (/local/…)"}[name]??name)};
+    return {schema,computeLabel:({name})=>ULTRA_FIELDS[name]??({hide_range_explanation:"Hide range explanation",name:"Vehicle name (single car)",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior image (/local/…)",interior_image:"Existing top-view image (/local/…)"}[name]??name)};
   }
   getCardSize(){return 7;}
   setConfig(config){this.config=validateUltra(config);this.navKey=null;this.contentKey=null;this.update();}
@@ -740,6 +742,20 @@ class UltraCard extends HTMLElement {
     }
   }
 
+  updateRangeDetails(attrs){
+    const key=JSON.stringify([attrs.range_basis,attrs.full_range,attrs.factory_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c,attrs.charge_reference_source]);
+    if(key===this.rangeDetailsKey)return;
+    this.rangeDetailsKey=key;
+    this.rangeDetails.replaceChildren();
+    const details=elem("summary","Why this range?");this.rangeDetails.append(details,elem("p",RANGE_BASIS[attrs.range_basis]??"Uses the EV Analytics range sensor.","hint"));
+    if(numberOf(attrs.full_range)!==null)this.rangeDetails.append(elem("p","Equivalent at 100%: "+Math.round(attrs.full_range)+" km","hint"));
+    if(numberOf(attrs.factory_range)!==null)this.rangeDetails.append(elem("p","Vehicle-reported range: "+Math.round(attrs.factory_range)+" km","hint"));
+    if(numberOf(attrs.learned_ranges)!==null)this.rangeDetails.append(elem("p","Learning samples: "+attrs.learned_ranges,"hint"));
+    if(attrs.range_basis==="learned_temperature"&&numberOf(attrs.comparable_temperature_samples)!==null)this.rangeDetails.append(elem("p","Similar-temperature samples: "+attrs.comparable_temperature_samples,"hint"));
+    if(numberOf(attrs.outside_temperature_c)!==null)this.rangeDetails.append(elem("p","Outdoor temperature: "+attrs.outside_temperature_c+" °C","hint"));
+    if(attrs.charge_reference_source)this.rangeDetails.append(elem("p","Charge reference: "+chargeSource(attrs.charge_reference_source),"hint"));
+  }
+
   update(){
     if(!this.config)return;
     const vehicles=ultraVehicles(this._hass,this.config);
@@ -756,21 +772,24 @@ class UltraCard extends HTMLElement {
       this.dots.replaceChildren(prev,...ULTRA_PAGES.map(([,label],i)=>{const b=action(label,"dot",()=>this.go(i));b.append(elem("span"));b.setAttribute("aria-current",String(i===this.pageIndex));return b;}),next);
       this.panel.setAttribute("aria-label",ULTRA_PAGES[this.pageIndex][1]);
     }
-    this.panel.setAttribute("class",this.pageIndex===4?"page map-page":"page");
+    this.panel.setAttribute("class",this.pageIndex===4?"page map-page":this.pageIndex===0?"page overview-page":"page");
     if(this.pageIndex!==4||!group)this.clearLocation();
     if(!group){this.contentKey=null;this.childrenCards=[];this.panel.replaceChildren(elem("p","Set up EV Analytics for at least one vehicle. If a vehicle battery sensor is selected, it must come from EV Analytics.","hint"));return;}
     if(this.pageIndex===4){this.updateLocation(group);return;}
     const settings=group.settings, ids=group.entities,hass=this._hass;
-    const panelKey=JSON.stringify([group.id,this.pageIndex,settings,ids]);
+    const panelKey=JSON.stringify([group.id,this.pageIndex,settings,ids,this.config.hide_range_explanation]);
     if(this.pageIndex===2){
       if(this.contentKey!==panelKey){this.contentKey=panelKey;this.childrenCards=[];
         for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,duration:ids.trip_duration,cost:ids.trip_cost,trip_history:ids.trip_history}],
           ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]) {
           const card=document.createElement(tag);card.setConfig(cfg);this.childrenCards.push(card);
         }
+        this.rangeDetails=elem("details");this.rangeDetailsKey=null;
         this.panel.replaceChildren(...this.childrenCards);
+        if(!(settings.hide_range_explanation??this.config.hide_range_explanation)&&ids.range)this.panel.append(this.rangeDetails);
       }
       for(const card of this.childrenCards)card.hass=hass;
+      if(!(settings.hide_range_explanation??this.config.hide_range_explanation)&&ids.range)this.updateRangeDetails(hass?.states?.[ids.range]?.attributes??{});
       return;
     }
     this.childrenCards=[];
@@ -779,7 +798,6 @@ class UltraCard extends HTMLElement {
     const charges=hass?.states?.[ids.charge_history]?.attributes?.charges;
     const dataKey=JSON.stringify([panelKey,values,attrs.range_basis,attrs.full_range,attrs.factory_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c,attrs.charge_reference_source,attrs.charge_reference_at,charges]);
     if(this.contentKey===dataKey)return;
-    const keepOpen=this.lastPanel===panelKey&&this.rangeDetails?.open;
     const chargeWasOpen=this.lastPanel===panelKey&&this.chargeDetails?.open;
     this.contentKey=dataKey;this.lastPanel=panelKey;this.panel.replaceChildren();
     const chips=(items)=>{const row=elem("div",undefined,"chips");for(const [field,label,ico] of items){
@@ -796,15 +814,6 @@ class UltraCard extends HTMLElement {
       const statuses=chips([["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["ignition","Ready","mdi:power"],["plug","Cable","mdi:power-plug"],["charging","Charging","mdi:lightning-bolt"]]);if(statuses.children.length)this.panel.append(statuses);
       const hero=elem("div",undefined,"hero");if(settings.image){const img=elem("img");img.src=settings.image;img.alt=group.name;img.addEventListener("error",()=>hero.replaceChildren(fallbackCar()));hero.append(img);}else hero.append(fallbackCar());
       this.panel.append(hero,battery(),metrics([["Odometer",ids.odometer],["Since last charge",ids.since_charge],["Predicted consumption",ids.expected_consumption]]));
-      this.rangeDetails=elem("details");this.rangeDetails.open=!!keepOpen;
-      const details=elem("summary","Why this range?");this.rangeDetails.append(details,elem("p",RANGE_BASIS[attrs.range_basis]??"Uses the EV Analytics range sensor.","hint"));
-      if(numberOf(attrs.full_range)!==null)this.rangeDetails.append(elem("p","Equivalent at 100%: "+Math.round(attrs.full_range)+" km","hint"));
-      if(numberOf(attrs.factory_range)!==null)this.rangeDetails.append(elem("p","Vehicle-reported range: "+Math.round(attrs.factory_range)+" km","hint"));
-      if(numberOf(attrs.learned_ranges)!==null)this.rangeDetails.append(elem("p","Learning samples: "+attrs.learned_ranges,"hint"));
-      if(attrs.range_basis==="learned_temperature"&&numberOf(attrs.comparable_temperature_samples)!==null)this.rangeDetails.append(elem("p","Similar-temperature samples: "+attrs.comparable_temperature_samples,"hint"));
-      if(numberOf(attrs.outside_temperature_c)!==null)this.rangeDetails.append(elem("p","Outdoor temperature: "+attrs.outside_temperature_c+" °C","hint"));
-      if(attrs.charge_reference_source)this.rangeDetails.append(elem("p","Charge reference: "+chargeSource(attrs.charge_reference_source),"hint"));
-      this.panel.append(this.rangeDetails);
     }else if(this.pageIndex===1){
       const markers=[...INTERIOR_MARKERS.filter(([k])=>settings[k]).map(([k,x,y,label])=>({label,entity:settings[k],x,y})),...(settings.markers??[])];
       if(settings.interior_image){const frame=elem("div",undefined,"interior"),img=elem("img");img.src=settings.interior_image;img.alt=group.name+" interior";frame.append(img);
