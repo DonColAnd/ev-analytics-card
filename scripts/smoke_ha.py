@@ -170,7 +170,12 @@ async def main():
             hass.states.async_set(ignition,"on")
             await ready(lambda: calls==[(one,2)] and values().get("polling_profile")=="control_active")
             hass.states.async_set(ignition,"off")
-            await ready(lambda: calls==[(one,2),(one,120)])
+            await ready(lambda: values().get("polling_profile")=="control_parking_grace")
+            assert calls==[(one,2)],calls
+            current=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+            current.poller.policy.tail_until=monotonic()-1
+            current.poller.reconcile()
+            await ready(lambda: calls==[(one,2),(one,120)] and values().get("polling_profile")=="control_idle")
             assert not any(isinstance(c,str) for c in calls)
             print("HA runtime: single interval, minute conversion, custom values, rejected unsupported step and no BYD calls verified.")
 

@@ -12,7 +12,7 @@ Studio Dashboard and Vehicle Ultra have their own horizontal swipe gestures. No 
 
 To test this pre-release, go to **Settings → Devices & services → Marketplace**, open the EV Analytics repository device, enable its **Pre-release** entity if disabled, and turn it on. Refresh the repository information in Marketplace and install the alpha through **Settings → Updates**. Back up your HA configuration first, restart HA and reload the frontend (clear the Companion app frontend cache if the old card remains). The current stable release is unchanged. Disable the pre-release switch after testing; to roll back, reinstall the stable release. Report the card type, device/OS/browser and whether the dots work if swiping still fails.
 
-### Energy cost ledger (local v0.8.2-alpha.2)
+### Energy cost ledger (v0.8.2-alpha.2 preview)
 
 The second alpha adds a **weighted-average cost of stored battery energy**. It is an estimate, not a financial invoice or battery-current measurement, and does not replace the original replacement-cost sensor. Each vehicle has its own persisted ledger.
 
