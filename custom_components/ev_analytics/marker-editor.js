@@ -67,9 +67,9 @@ export function placeMarker(config,group,marker,x,y){
  * Markers use percentages of that frame, including transparent image padding. */
 export const FRAME_CSS=`
 .image-bound{position:relative;display:grid;place-items:center;min-width:0;width:fit-content;max-width:100%;margin:auto}
-.image-bound:not([data-generic="true"]){width:min(100%,var(--frame-width,226px))}
+.image-bound:not([data-generic="true"]){width:min(100%,calc(var(--frame-width,226px) * var(--frame-multiplier,1)))}
 .image-bound>img{display:block;width:100%;height:auto;max-width:100%;grid-area:1/1;border-radius:16px;pointer-events:none;-webkit-user-drag:none}
-.image-bound[data-generic="true"]{width:min(78%,226px);aspect-ratio:1/2}
+.image-bound[data-generic="true"]{width:min(78%,calc(226px * var(--frame-multiplier,1)));aspect-ratio:1/2}
 .image-bound[data-generic="true"]>img{display:none}
 .generic-top{position:absolute;inset:2% 5%;border:2px solid var(--divider-color,#999);border-radius:32% 32% 25% 25%;background:var(--secondary-background-color,rgba(127,127,127,.09));display:grid;place-items:center;overflow:hidden}
 .generic-top:before{content:"";position:absolute;inset:19% 14% 18%;border:2px solid var(--divider-color,#999);border-radius:24% 24% 18% 18%;background:linear-gradient(to bottom,transparent 9%,rgba(127,127,127,.17) 10%,rgba(127,127,127,.17) 26%,transparent 27%,transparent 76%,rgba(127,127,127,.17) 77%,rgba(127,127,127,.17) 91%,transparent 92%)}
