@@ -1,9 +1,10 @@
-import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=5";
+import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=6";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
 const N=v=>typeof v==="number"&&Number.isFinite(v)?v:typeof v==="string"&&v.trim()&&Number.isFinite(Number(v))?Number(v):null;
 const state=(h,id)=>id&&h?.states?.[id];
 const available=s=>s&&!["unknown","unavailable",""].includes(s.state);
+const controlAvailable=(s,id)=>!!s&&(id?.startsWith("button.")?s.state!=="unavailable":available(s));
 const bool=s=>available(s)&&s.state==="on"?true:available(s)&&s.state==="off"?false:null;
 const numeric=(s,units,min=0,max=Infinity)=>{
   if(!available(s))return null;
@@ -88,6 +89,7 @@ const MARKERS=[
  ["front_right_seat","front_right_seat","Passenger seat heat","mdi:car-seat-heater",72,43,false,"heat"],
  ["front_left_vent","front_left_vent","Driver seat ventilation","mdi:fan",28,53,false,""],
  ["front_right_vent","front_right_vent","Passenger seat ventilation","mdi:fan",72,53,false,""],
+ ["windows_all","windows_control","All windows","mdi:car-door",50,64,true,"security"],
  ["front_left","window_front_left","Front left window","mdi:car-door",8,41,true,""],
  ["front_right","window_front_right","Front right window","mdi:car-door",92,41,true,""],
  ["rear_left","window_rear_left","Rear left window","mdi:car-door",8,64,true,""],
@@ -103,7 +105,7 @@ const DE={
  "Select vehicle":"Fahrzeug auswählen","Overview":"Übersicht","Controls":"Steuerung","Vehicle controls":"Fahrzeugsteuerung","My vehicle":"Mein Fahrzeug",
  "Battery level":"Akkustand","Realistic range":"Reale Reichweite","Target":"Ladeziel","Parked":"Geparkt",
  "Connected · waiting":"Verbunden · wartet","Charging":"Lädt","Solar charging":"PV-Laden","Charge complete":"Ladung abgeschlossen",
- "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
+ "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","All windows":"Alle Fenster","Open all windows":"Alle Fenster öffnen","Close all windows":"Alle Fenster schließen","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
  "Since last charge":"Seit letzter Ladung","Range at 100%":"Reichweite bei 100%","Last trip":"Letzte Fahrt","Predicted use":"Verbrauchsprognose",
  "Odometer":"Kilometerstand","Cabin":"Innen","Outside":"Außen","Updated":"Aktualisiert","Location":"Standort","Energy added":"Geladene Energie",
  "Remaining":"Restzeit","Finish":"Ladeende","Cost so far":"Bisherige Kosten","PV share":"PV-Anteil","Swipe for overview":"Zur Übersicht wischen",
@@ -223,7 +225,7 @@ export function createStudioCard(d){
     for(const [name,[min,max,step]] of Object.entries(numbers))schema.push({name,selector:{number:{min,max,step,mode:"slider"}}});
     for(const name of ["normal_color","active_color","pv_color","accent_color"])schema.push({name,selector:{rgb_color:{}}});
     for(const name of ["hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_charging_info","hide_range_explanation","hide_overview_lock"])schema.push({name,selector:{boolean:{}}});
-    for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
+    for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:name==="windows_control"?["cover"]:["windows_open_all","windows_close_all"].includes(name)?["button"]:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
     for(const [id,,label] of MARKERS){
       for(const axis of ["x","y"])schema.push({name:"marker_"+id+"_"+axis,selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}});
       schema.push({name:"hide_marker_"+id,selector:{boolean:{}}});
@@ -258,16 +260,17 @@ export function createStudioCard(d){
   refreshSeat(){
     if(!this.seatMenu)return;
     for(const {control,button,value} of this.seatMenu.rows){
-      button.disabled=!available(state(this._hass,control.entity));
-      text(value,formatUltra(this._hass,control.display)??"—");
+      button.disabled=!controlAvailable(state(this._hass,control.entity),control.entity);
+      value.hidden=!!control.hideValue;text(value,control.hideValue?"":formatUltra(this._hass,control.display)??"—");
     }
   }
   chooseSeat(marker){
     this.closeSeat();
     const box=mk("div","confirm-box");box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label",this.t(marker.label));
-    const rows=marker.seatControls.map((control,i)=>{
-      const button=action(this.t(i?"Ventilation":"Heating"),"seat-choice",()=>{const entity=control.entity;this.closeSeat();this.moreInfo(entity);});
-      const value=mk("b");button.append(icon(control.icon),mk("span",undefined,this.t(i?"Ventilation":"Heating")),value);
+    const rows=(marker.seatControls??marker.windowControls).map((control,i)=>{
+      const label=marker.windowControls?control.label:i?"Ventilation":"Heating";
+      const button=action(this.t(label),"seat-choice",()=>{const entity=control.entity;this.closeSeat();this.moreInfo(entity);});
+      const value=mk("b");button.append(icon(control.icon),mk("span",undefined,this.t(label)),value);
       return {control,button,value};
     });
     const cancel=action(this.t("Cancel"),"",()=>this.closeSeat());cancel.textContent=this.t("Cancel");
@@ -278,9 +281,9 @@ export function createStudioCard(d){
     });
     this.seatMenu={rows};this.overlay.replaceChildren(box);this.overlay.hidden=false;this.refreshSeat();(rows.find(r=>!r.button.disabled)?.button??cancel).focus?.();
   }
-  moreInfo(entity){if(entity&&available(state(this._hass,entity)))this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));}
+  moreInfo(entity){if(entity&&controlAvailable(state(this._hass,entity),entity))this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));}
   confirm(entity,label,secure){
-    if(!available(state(this._hass,entity)))return;
+    if(!controlAvailable(state(this._hass,entity),entity))return;
     if(!secure){this.moreInfo(entity);return;}
     const close=()=>{this.overlay.hidden=true;this.overlay.replaceChildren();this.confirmReturn?.focus?.();};
     const box=mk("div","confirm-box");box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label",this.t("Confirm control"));
@@ -324,7 +327,7 @@ export function createStudioCard(d){
     this.stage=mk("div","stage");this.top=makeImageFrame(elem,c.interior_image,group.name+" interior");
     this.markerNodes=[];
     for(const m of markerLayout(c,MARKERS)){
-      const button=action(this.t(m.label),"marker",()=>{this.confirmReturn=button;if(m.seatControls)this.chooseSeat(m);else this.confirm(m.entity,m.label,m.secure);});
+      const button=action(this.t(m.label),"marker",()=>{this.confirmReturn=button;if(m.seatControls||m.windowControls)this.chooseSeat(m);else this.confirm(m.entity,m.label,m.secure);});
       button.setAttribute("style","--x:"+m.x+"%;--y:"+m.y+"%");
       const value=mk("span");button.append(icon(m.icon),value);this.top.append(button);
       this.markerNodes.push({...m,button,value});
@@ -355,9 +358,16 @@ export function createStudioCard(d){
     const soc=percent(state(hass,ids.soc)),charge=resolveChargeDisplay(hass,group,soc);
     const attrs=hass?.states?.[ids.range]?.attributes??{};
     const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
-    const stateModel=JSON.stringify([soc,charge,values,attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
+    const stateModel=JSON.stringify([soc,charge,values,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
     if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge);
       for(const m of this.markerNodes){
+        if(m.windowControls){
+          const disabled=m.windowControls.every(control=>!controlAvailable(state(hass,control.entity),control.entity)),status=state(hass,m.display);
+          m.button.setAttribute("class","marker security"+(markerActive(status,m.id)?" on":"")+(disabled?" unavailable":""));m.button.disabled=disabled;
+          m.value.hidden=!m.display;text(m.value,m.display?values[m.display]??"—":"");
+          m.button.title=this.t(m.label)+(m.display?": "+(values[m.display]??"—"):"");
+          continue;
+        }
         if(m.seatControls){
           const [heat,vent]=m.seatControls,hs=state(hass,heat.entity),vs=state(hass,vent.entity);
           const isOn=(s,id)=>markerActive(s&&{...s,entity_id:id},id);
@@ -368,7 +378,7 @@ export function createStudioCard(d){
           continue;
         }
         const a=state(hass,m.entity),b=state(hass,m.display),on=markerActive(m.id==="lock"&&available(b)?b:available(a)?a:b,m.id);
-        m.button.setAttribute("class","marker "+m.type+(on?" on":"")+(!available(a)?" unavailable":""));m.button.disabled=!available(a);
+        m.button.setAttribute("class","marker "+m.type+(on?" on":"")+(!controlAvailable(a,m.entity)?" unavailable":""));m.button.disabled=!controlAvailable(a,m.entity);
         // HA momentary buttons expose the last-pressed timestamp, not a live
         // on/off state. Never show that timestamp over the vehicle picture.
         const momentary=m.display?.startsWith("button."),iconOnly=m.id==="headlights"||momentary;

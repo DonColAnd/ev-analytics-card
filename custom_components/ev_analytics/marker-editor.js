@@ -18,6 +18,15 @@ export function markerLayout(settings,defaults){
   const c=settings??{}, out=[];
   for(const [id,control,label,icon,x,y,secure,type] of defaults){
     if(c["hide_marker_"+id])continue;
+    if(id==="windows_all"){
+      const entries=[["windows_open_all","Open all windows","mdi:window-open"],["windows_close_all","Close all windows","mdi:window-closed"]].filter(([key])=>typeof c[key]==="string"&&c[key].startsWith("button.")).map(([key,label,icon])=>({entity:c[key],label,icon,hideValue:true}));
+      // Do not guess which direction a duplicated button represents.
+      const windowControls=entries.length>1&&entries[0].entity===entries[1].entity?[]:entries;
+      const cover=typeof c.windows_control==="string"&&c.windows_control.startsWith("cover.")?c.windows_control:null;
+      if(windowControls.length||cover)out.push({key:id,id,entity:windowControls[0]?.entity??cover,display:c.windows??(windowControls.length?null:cover),label,icon,secure,type,
+        x:position(c["marker_"+id+"_x"],x),y:position(c["marker_"+id+"_y"],y),xKey:"marker_"+id+"_x",yKey:"marker_"+id+"_y",...(windowControls.length?{windowControls}: {})});
+      continue;
+    }
     const entity=c[control]??c[id],display=id==="lock"?(c[id]??entity):entity?.startsWith("button.")?(c[id]??entity):entity;
     if(!entity)continue;
     out.push({key:id,id,entity,display,label,icon,secure,type,
@@ -192,6 +201,7 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
       this.hint.textContent=!group?"Set up at least one EV Analytics vehicle first.":!this.markers.length?"Assign a control entity in Selected vehicle settings below.":group.settings.interior_image?"Coordinates are relative to the complete image, including transparent padding.":"No top-view image selected; the generic schematic shows your marker layout.";
       const duplicateSeats=[["front_left_seat","front_left_vent","Driver seat"],["front_right_seat","front_right_vent","Passenger seat"]].filter(([heat,vent])=>group?.settings[heat]&&group.settings[heat]===group.settings[vent]).map(([, , name])=>name);
       if(duplicateSeats.length)this.hint.textContent+=" "+duplicateSeats.join(" / ")+": the same entity is selected for heating and ventilation. Choose the separate heating and ventilation entities to get the combined seat menu.";
+      if(group?.settings.windows_open_all&&group.settings.windows_open_all===group.settings.windows_close_all)this.hint.textContent+=" Use distinct open-all and close-all window buttons; the same entity cannot represent both directions.";
       this.selectMarker();
       this.syncForms();
     }

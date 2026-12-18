@@ -524,7 +524,7 @@ const ULTRA_FIELDS = {
   front_left: "Front left door / window", front_right: "Front right door / window",
   rear_left: "Rear left door / window", rear_right: "Rear right door / window",
   hood: "Hood", trunk: "Trunk",
-  windows: "Combined window status", window_front_left: "Front left window control", window_front_right: "Front right window control", window_rear_left: "Rear left window control", window_rear_right: "Rear right window control", lock_control: "Central lock control", trunk_control: "Trunk control", front_defrost: "Front windshield heating / defrost", rear_defrost: "Rear windshield heating", front_left_vent: "Driver seat ventilation", front_right_vent: "Passenger seat ventilation", charge_energy: "Vehicle session energy", charge_end: "Vehicle estimated charging end (timestamp)", charge_cost: "Vehicle-specific current session cost", charge_mode: "Vehicle-specific charging mode", charge_pv: "Vehicle-specific PV share", charge_error: "Vehicle charging fault", charge_complete: "Vehicle charging completed",
+  windows: "Combined window status", windows_control:"All windows control (single cover)", windows_open_all:"Open all windows button", windows_close_all:"Close all windows button", window_front_left: "Front left window control", window_front_right: "Front right window control", window_rear_left: "Rear left window control", window_rear_right: "Rear right window control", lock_control: "Central lock control", trunk_control: "Trunk control", front_defrost: "Front windshield heating / defrost", rear_defrost: "Rear windshield heating", front_left_vent: "Driver seat ventilation", front_right_vent: "Passenger seat ventilation", charge_energy: "Vehicle session energy", charge_end: "Vehicle estimated charging end (timestamp)", charge_cost: "Vehicle-specific current session cost", charge_mode: "Vehicle-specific charging mode", charge_pv: "Vehicle-specific PV share", charge_error: "Vehicle charging fault", charge_complete: "Vehicle charging completed",
 };
 const ULTRA_KEYS = Object.keys(ULTRA_FIELDS).filter(key=>key!=="vehicle");
 const ultraPattern = /^(sensor|binary_sensor|lock|cover|switch|number|input_number|input_boolean|input_select|climate|select|device_tracker|light|button)\.[a-z0-9_]+$/;
@@ -556,6 +556,7 @@ export function validateUltra(config) {
         throw new Error(key + " must be an entity ID");
       }
     }
+    for(const [key,domain] of [["windows_control","cover"],["windows_open_all","button"],["windows_close_all","button"]])if(v[key]&&!v[key].startsWith(domain+"."))throw new Error(key+" requires a "+domain+" entity");
     for (const key of ["image","interior_image"]) {
       if (v[key] && !imagePath(v[key])) throw new Error(key + " must be a /local/ path or a native HA upload");
       const upload=v[key+"_upload"];

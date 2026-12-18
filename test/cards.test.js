@@ -616,3 +616,24 @@ test("Light and momentary control markers never display a last-pressed timestamp
  const events=[];card.dispatchEvent=e=>{events.push(e);return true;};card.markerNodes[0].button.listeners.click();assert.equal(events[0].detail.entityId,"button.flash");
  card.setConfig({hide_analytics:true,headlights:"light.headlights"});assert.equal(card.markerNodes[0].value.hidden,true);assert.match(card.markerNodes[0].button.attributes.class,/on/);
 });
+
+test("One movable window marker selects separate open-all and close-all buttons without sending commands",()=>{
+ const mk=(g,name,src)=>({state:"60",attributes:{unit_of_measurement:"%",ev_analytics_key:"soc",ev_analytics_vehicle:g,ev_analytics_name:name,ev_analytics_sources:src}});
+ const h={...hass,states:{"sensor.a":mk("a","BYD",{windows_open_all:"button.open_all",windows_close_all:"button.close_all",windows:"binary_sensor.window"}),"sensor.b":mk("b","Other",{windows_control:"cover.windows"}),"button.open_all":state("unknown"),"button.close_all":state("2026-12-18T12:00:00Z"),"binary_sensor.window":state("on"),"cover.windows":state("closed")},callService:()=>{throw Error("No vehicle service");}};
+ const C=registry.get("ev-vehicle-studio"), card=new C(), events=[];card.dispatchEvent=e=>{events.push(e);return true;};card.setConfig({hide_analytics:true});card.hass=h;card.go(1);
+ assert.equal(card.markerNodes.length,1);const m=card.markerNodes[0];assert.equal(m.id,"windows_all");assert.equal(m.windowControls.length,2);assert.equal(m.button.disabled,false);assert.doesNotMatch(text(m.button),/2026/);
+ m.button.listeners.click();assert.equal(card.overlay.hidden,false);assert.match(text(card.seatMenu.rows[0].button),/Open all windows/);assert.match(text(card.seatMenu.rows[1].button),/Close all windows/);
+ assert.equal(card.seatMenu.rows[0].button.disabled,false);assert.doesNotMatch(text(card.overlay),/2026/);
+ card.seatMenu.rows[0].button.listeners.click();assert.equal(events.at(-1).detail.entityId,"button.open_all");
+ m.button.listeners.click();card.seatMenu.rows[1].button.listeners.click();assert.equal(events.at(-1).detail.entityId,"button.close_all");
+ card.hass={...h,states:{...h.states,"button.open_all":state("unavailable"),"button.close_all":state("unavailable")}};
+ assert.equal(m.button.disabled,true);
+ card.hass=h;card.cars.children[1].listeners.click();assert.equal(card.markerNodes[0].entity,"cover.windows");assert.equal(card.markerNodes[0].windowControls,undefined);
+ const ed=C.getConfigElement();ed.setConfig({type:"custom:ev-vehicle-studio"});ed.hass=h;assert.equal(ed.markers[0].key,"windows_all");assert.equal(ed.markers[0].windowControls.length,2);
+});
+test("Window controls require correct domains and duplicate button mapping cannot create opposite actions",()=>{
+ assert.throws(()=>validateUltra({windows_open_all:"cover.windows"}));assert.throws(()=>validateUltra({windows_control:"button.open"}));
+ const h={...hass,states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",unit_of_measurement:"%"}}}};
+ const ed=registry.get("ev-vehicle-studio").getConfigElement();ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{windows_open_all:"button.same",windows_close_all:"button.same"}}});ed.hass=h;
+ assert.equal(ed.markers.length,0);assert.match(ed.hint.textContent,/distinct open-all and close-all/);
+});

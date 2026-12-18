@@ -202,7 +202,7 @@ async def main():
             image_id = upload["id"]
             assert (hass.data["image_upload"].image_dir / image_id / "original").is_file()
             result=await flow.async_configure(fid,{"image_upload":{"media_content_id":"media-source://image_upload/"+image_id,"media_content_type":"image/png"},
-                "interior_image":"/local/synthetic-top.png","climate_control":"climate.synthetic","front_left_vent":"switch.synthetic_vent","lock_control":"lock.synthetic"})
+                "interior_image":"/local/synthetic-top.png","climate_control":"climate.synthetic","front_left_vent":"switch.synthetic_vent","lock_control":"lock.synthetic","windows_open_all":"button.synthetic_window_open","windows_close_all":"button.synthetic_window_close","windows_control":"cover.synthetic_windows"})
             assert result["reason"]=="reconfigure_successful",result
             await hass.async_block_till_done()
             runtime=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
@@ -243,6 +243,9 @@ async def main():
             assert reports()["soc"].attributes["ev_analytics_sources"]["climate_control"] == "climate.synthetic"
             assert reports()["soc"].attributes["ev_analytics_sources"]["front_left_vent"] == "switch.synthetic_vent"
             assert reports()["soc"].attributes["ev_analytics_sources"]["lock_control"] == "lock.synthetic"
+            assert reports()["soc"].attributes["ev_analytics_sources"]["windows_open_all"] == "button.synthetic_window_open"
+            assert reports()["soc"].attributes["ev_analytics_sources"]["windows_close_all"] == "button.synthetic_window_close"
+            assert reports()["soc"].attributes["ev_analytics_sources"]["windows_control"] == "cover.synthetic_windows"
             assert reports()["soc"].attributes["ev_analytics_images"] == {"image":f"/api/image/serve/{image_id}/original","interior_image":"/local/synthetic-top.png"}
             assert "latitude" not in reports()["soc"].attributes and "longitude" not in reports()["soc"].attributes
             trip=reports()["trip_history"].attributes["trips"][0]
