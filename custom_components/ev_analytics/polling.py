@@ -1,5 +1,6 @@
 """Optional, limited controller for the BYD telemetry integration."""
 import asyncio
+from dataclasses import replace
 from datetime import timedelta
 import logging
 from math import isfinite
@@ -16,7 +17,7 @@ from .const import CHARGING, EVCC_CHARGING, EVCC_VALUE, EVCC_VEHICLE, IGNITION
 from .polling_policy import (
     BYD_PLATFORM, POLL_FAST, POLL_GPS, POLL_IDLE, POLL_LOCK, POLL_LOCK_STATE,
     POLL_MODE, POLL_PHONES, POLL_SSID, POLL_TAIL, POLL_TELEMETRY, PollingPolicy,
-    POLL_LAYOUT, POLL_SINGLE,
+    POLL_LAYOUT, POLL_SINGLE, POLL_UNLOCKED,
     locked_state, wifi_connected,
 )
 
@@ -98,7 +99,9 @@ class PollingController:
         self.mode = self.data[POLL_MODE]
         self.split = self.data.get(POLL_LAYOUT, "byd") == "byd"
         self.policy = PollingPolicy(
-            int(self.data[POLL_FAST]), int(self.data[POLL_IDLE]), int(self.data[POLL_TAIL])
+            int(self.data[POLL_FAST]), int(self.data[POLL_IDLE]), int(self.data[POLL_TAIL]),
+            unlocked=int(self.data[POLL_UNLOCKED]) if self.data.get(POLL_UNLOCKED) is not None else None,
+            lock_configured=bool(self.data.get(POLL_LOCK))
         )
         self.closed = False
         self.plan = None
@@ -163,6 +166,16 @@ class PollingController:
         wifi = self.phone()
         plan = self.plan = self.policy.observe(now, wifi, self.runtime.switch(IGNITION),
                                                 locked, self._charging())
+        if plan.profile=="awaiting_lock":
+            # Existing configs may not expose the new default interval as a
+            # valid Number step. Fall back to the supported fast telemetry
+            # interval, rather than leaving a stale four-hour setting.
+            entity=self.data[POLL_TELEMETRY if self.split else POLL_SINGLE]
+            state=self.hass.states.get(entity)
+            target=_number_in_source_unit(state,plan.telemetry)
+            fallback=_number_in_source_unit(state,self.policy.fast)
+            if target is not None and fallback is not None and not _supports(state,target) and _supports(state,fallback):
+                plan=self.plan=replace(plan,profile="awaiting_lock_fast_fallback",telemetry=self.policy.fast)
         if plan.tail_until != self._deadline:
             if self._cancel_timer:
                 self._cancel_timer()
@@ -173,7 +186,7 @@ class PollingController:
         device = polling_target(self.hass, self.data)
         ready = bool(device and all(v is not None and _supports(self.hass.states.get(k), v) for k,v in targets.items()))
         name = f"{self.mode}_{plan.profile}" if ready else f"{self.mode}_waiting_for_source"
-        self._profile = (name, plan.telemetry, plan.gps if self.split else None, wifi)
+        self._profile = (name, plan.telemetry, plan.gps if self.split else None, wifi, locked)
         self.runtime.refresh()
 
         if self.mode != "control" or not ready:
@@ -198,9 +211,9 @@ class PollingController:
     def diagnostics(self):
         if self._profile is None:
             return {}
-        mode, telemetry, gps, wifi = self._profile
+        mode, telemetry, gps, wifi, locked = self._profile
         return {"polling_profile": mode, "poll_target_telemetry": telemetry,
-                "poll_target_gps": gps, "poll_phone_connected": wifi}
+                "poll_target_gps": gps, "poll_phone_connected": wifi, "poll_lock_confirmed":locked}
 
     def _should_write(self, entity, target, now):
         attempt = self._write_at.get(entity)

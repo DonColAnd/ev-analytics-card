@@ -12,7 +12,7 @@ from .polling import polling_target, interval_targets, _number_in_source_unit, _
 from .polling_policy import (
     POLL_ENABLED, POLL_EXCLUSIVE, POLL_FAST, POLL_GPS, POLL_IDLE, POLL_LOCK,
     POLL_LOCK_STATE, POLL_MODE, POLL_PHONES, POLL_SSID, POLL_TAIL, POLL_TELEMETRY,
-    POLL_LAYOUT, POLL_SINGLE,
+    POLL_LAYOUT, POLL_SINGLE, POLL_UNLOCKED,
 )
 
 
@@ -83,6 +83,7 @@ POLLING = {
     vol.Required(POLL_FAST, default=60): numeric(60, 900, 1, "s"),
     vol.Required(POLL_IDLE, default=14400): numeric(900, 86400, 1, "s"),
     vol.Required(POLL_TAIL, default=300): numeric(0, 300, 1, "s"),
+    vol.Optional(POLL_UNLOCKED): numeric(60, 86400, 1, "s"),
 }
 
 
@@ -170,10 +171,12 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self._form("polling", schema, {missing: "wifi_pair"}, user_input)
         if layout == "byd" and chosen[POLL_TELEMETRY] == chosen[POLL_GPS]:
             return self._form("polling", schema, {POLL_GPS: "different_entities"}, user_input)
-        if any(int(chosen[k]) != chosen[k] for k in (POLL_FAST, POLL_IDLE, POLL_TAIL)):
+        if any(int(chosen[k]) != chosen[k] for k in (POLL_FAST, POLL_IDLE, POLL_TAIL, POLL_UNLOCKED) if k in chosen):
             return self._form("polling", schema, {"base": "whole_seconds"}, user_input)
         if chosen[POLL_IDLE] <= chosen[POLL_FAST]:
             return self._form("polling", schema, {POLL_IDLE: "idle_not_slower"}, user_input)
+        if POLL_UNLOCKED in chosen and not chosen[POLL_FAST] <= chosen[POLL_UNLOCKED] < chosen[POLL_IDLE]:
+            return self._form("polling",schema,{POLL_UNLOCKED:"unlocked_interval"},user_input)
         if controlling and not chosen.pop(POLL_EXCLUSIVE, False):
             return self._form("polling", schema, {POLL_EXCLUSIVE: "disable_old_polling"}, user_input)
         merged = {**self._draft, **chosen}
@@ -188,7 +191,10 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         for field in ((POLL_TELEMETRY,POLL_GPS) if layout == "byd" else (POLL_SINGLE,)):
             state = self.hass.states.get(chosen[field])
             if state is not None and state.state not in ("unknown", "unavailable"):
-                for key in (POLL_FAST, POLL_IDLE):
+                keys=[POLL_FAST,POLL_IDLE]
+                if chosen.get(POLL_LOCK) and POLL_UNLOCKED in chosen and field!=POLL_GPS:
+                    keys.append(POLL_UNLOCKED)
+                for key in keys:
                     value = _number_in_source_unit(state, chosen[key])
                     if value is None or not _supports(state, value):
                         return self._form("polling", schema, {key: "unsupported_interval"}, user_input)

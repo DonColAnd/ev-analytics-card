@@ -101,17 +101,19 @@
           "poll_lock_state": "How to read the lock state",
           "poll_fast": "Active interval",
           "poll_idle": "Standby interval",
-          "poll_tail": "Maximum time after the last phone disconnects",
+          "poll_tail": "Fast polling grace after the last phone disconnects or vehicle stops",
           "poll_exclusive": "I have disabled other automations that control these polling intervals",
-          "poll_single": "Vehicle polling interval"
+          "poll_single": "Vehicle polling interval",
+          "poll_unlocked": "Unlocked / lock unknown interval (optional)"
         },
         "data_description": {
           "poll_phones": "Optional. Select raw Wi-Fi/SSID sensors and set the exact car network, or leave both fields blank to use only vehicle readiness.",
-          "poll_lock": "If no lock sensor is selected, the grace period always ends at the timeout.",
+          "poll_lock": "Optional. A valid lock signal enables the intermediate awaiting-lock profile; without it, the grace period ends at the timeout.",
           "poll_exclusive": "Preview does not make changes. Enabling Control is the only mode that changes polling settings.",
           "poll_idle": "Four hours (14,400 seconds) matches the original BYD setup.",
           "poll_fast": "Defaults to 60 seconds. Keep within the limits of your vehicle source.",
-          "poll_lock_state": "Automatic uses locked for a lock entity or off for a binary sensor with device class lock."
+          "poll_lock_state": "Automatic uses locked for a lock entity or off for a binary sensor with device class lock.",
+          "poll_unlocked": "Defaults to 300 seconds (or your active interval if longer). With a configured lock sensor, use this telemetry interval while parked until the lock reports locked. GPS remains idle. If no lock sensor is configured, the existing standby behavior is unchanged."
         }
       },
       "dashboard": {
@@ -198,7 +200,8 @@
       "unsupported_interval": "This number entity does not support the interval. Check its unit, minimum, maximum, and step.",
       "invalid_uploaded_image": "Choose an image uploaded through Home Assistant.",
       "invalid_local_image": "Use a /local/ image path without parent-directory segments.",
-      "meter_identity": "Select the EVCC charging and exact vehicle mapping before assigning a shared meter."
+      "meter_identity": "Select the EVCC charging and exact vehicle mapping before assigning a shared meter.",
+      "unlocked_interval": "Unlocked polling must be at least the active interval and shorter than standby."
     },
     "abort": {
       "reconfigure_successful": "Vehicle setup updated."

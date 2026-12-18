@@ -71,6 +71,54 @@ class PollingTests(unittest.TestCase):
         self.assertFalse(plan.fetch_telemetry)
         self.assertIsNone(plan.tail_until)
 
+    def test_unlocked_after_grace_never_enters_four_hour_idle(self):
+        p=policy.PollingPolicy(lock_configured=True)
+        self.assertEqual(p.observe(0,True,True,False,False).profile,"active")
+        self.assertEqual(p.observe(10,False,False,False,False).profile,"parking_grace")
+        self.assertEqual(p.observe(309,False,False,False,False).telemetry,60)
+        plan=p.observe(310,False,False,False,False)
+        self.assertEqual((plan.profile,plan.telemetry,plan.gps),("awaiting_lock",300,14400))
+        self.assertTrue(plan.fetch_telemetry);self.assertFalse(plan.fetch_gps)
+        plan=p.observe(1000,False,False,False,False)
+        self.assertEqual(plan.telemetry,300);self.assertFalse(plan.fetch_telemetry)
+        plan=p.observe(1001,False,False,True,False)
+        self.assertEqual((plan.profile,plan.telemetry,plan.gps),("idle",14400,14400))
+
+    def test_unknown_lock_does_not_count_as_locked(self):
+        p=policy.PollingPolicy(lock_configured=True)
+        self.assertEqual(p.observe(0,None,False,None,False).telemetry,300)
+        self.assertEqual(p.observe(1,None,False,True,False).telemetry,14400)
+        self.assertEqual(p.observe(2,None,False,None,False).telemetry,300)
+
+    def test_ignition_only_parking_and_charging_override(self):
+        p=policy.PollingPolicy(lock_configured=True,unlocked=600)
+        p.observe(0,None,True,False,False)
+        self.assertEqual(p.observe(10,None,False,False,False).profile,"parking_grace")
+        self.assertEqual(p.observe(310,None,False,False,False).telemetry,600)
+        plan=p.observe(320,None,False,False,True)
+        self.assertEqual((plan.profile,plan.telemetry,plan.gps),("charging",60,14400))
+        self.assertEqual(p.observe(330,None,False,False,False).profile,"awaiting_lock")
+        self.assertEqual(p.observe(340,None,True,False,False).telemetry,60)
+
+    def test_disconnect_while_ignition_on_starts_grace_only_after_stop(self):
+        p=policy.PollingPolicy(lock_configured=True)
+        p.observe(0,True,True,False,False)
+        self.assertEqual(p.observe(10,False,True,False,False).profile,"active")
+        self.assertEqual(p.observe(500,False,False,False,False).tail_until,800)
+        self.assertEqual(p.observe(801,False,False,False,False).profile,"awaiting_lock")
+
+    def test_without_lock_sensor_preserves_old_timeout(self):
+        p=policy.PollingPolicy(lock_configured=False)
+        p.observe(0,True,True,None,False)
+        p.observe(10,False,False,None,False)
+        self.assertEqual(p.observe(310,False,False,None,False).telemetry,14400)
+
+    def test_unlocked_interval_respects_custom_fast_and_idle(self):
+        p=policy.PollingPolicy(fast=600,idle=7200,lock_configured=True)
+        self.assertEqual(p.observe(0,False,False,False,False).telemetry,600)
+        p=policy.PollingPolicy(fast=120,idle=7200,unlocked=900,lock_configured=True)
+        self.assertEqual(p.observe(0,False,False,False,False).telemetry,900)
+
     def test_lock_sensor_polarity_is_not_guessed(self):
         self.assertTrue(policy.locked_state("off","binary_sensor","lock","auto"))
         self.assertFalse(policy.locked_state("on","binary_sensor","lock","auto"))

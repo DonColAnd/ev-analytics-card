@@ -174,21 +174,22 @@ Smart Polling is optional and disabled by default. **BYD Vehicle** uses separate
 | Vehicle state | Telemetry | GPS |
 | --- | --- | --- |
 | Vehicle on or at least one tracked phone connected to the BYD Wi-Fi | 60 seconds | 60 seconds |
-| Last phone disconnected, until the car locks or 5 minutes elapse | 60 seconds | 60 seconds |
+| Last phone disconnected or vehicle stopped, until the car locks or 5 minutes elapse | 60 seconds | 60 seconds |
 | Parked and actively charging (BYD signal or EVCC matched to this BYD) | 60 seconds | 4 hours |
-| Parked and idle | 4 hours | 4 hours |
+| Parked, not locked or lock status unknown (lock sensor configured) | 5 minutes | 4 hours |
+| Parked and confirmed locked (or no lock sensor configured) | 4 hours | 4 hours |
 
-The first phone to join and the last phone to leave trigger an immediate telemetry and GPS refresh in Control mode; active charging starts with a telemetry refresh only. Connecting a second phone does not trigger an extra refresh. If a number entity or BYD device is unavailable or invalid, the controller waits rather than writing to another vehicle. Intervals and the parking grace duration are configurable within the BYD source's supported range. The old external automation is still an option if built-in polling is off.
+The first phone to join and the last phone to leave trigger an immediate telemetry and GPS refresh in Control mode; active charging and entering the awaiting-lock profile start with a telemetry refresh only. Connecting a second phone does not trigger an extra refresh. If a number entity or BYD device is unavailable or invalid, the controller waits rather than writing to another vehicle. Intervals and the parking grace duration are configurable within the BYD source's supported range. The old external automation is still an option if built-in polling is off.
 
 ### Single-interval sources (Ford or other EVs)
 
-Select **Single polling interval** if your vehicle integration exposes one writable **Number** entity for polling. Map that entity in the wizard; EV Analytics changes only that interval, not a separate GPS interval, and does not call any BYD-specific refresh actions. The standard values are identical: **60 seconds active, 14,400 seconds idle, 300 seconds maximum parking grace**. You can override each within the source's supported range. The wizard uses seconds; the controller also supports source numbers expressed in minutes or hours.
+Select **Single polling interval** if your vehicle integration exposes one writable **Number** entity for polling. Map that entity in the wizard; EV Analytics changes only that interval, not a separate GPS interval, and does not call any BYD-specific refresh actions. The standard values are identical: **60 seconds active, 300 seconds awaiting lock (if mapped), 14,400 seconds idle, 300 seconds maximum parking grace**. You can override each within the source's supported range. The wizard uses seconds; the controller also supports source numbers expressed in minutes or hours.
 
 The phone Wi-Fi signal is optional: for a vehicle without a suitable SSID sensor, leave both Wi-Fi fields blank and use vehicle readiness. Ford support is conditional on the integration exposing the writable polling number. Some Ford integrations push telemetry instead, for example [this FordPass integration](https://github.com/marq24/ha-fordpass); in that case, keep Smart Polling off and use the incoming states as-is.
 
 ### Adapting smart polling to other EVs
 
-Use the same pattern if your vehicle integration supports it: switch to frequent updates only when the car is driving or ready to drive, using a reliable vehicle-specific signal such as ignition, movement, or a phone connected to that car's Wi-Fi. When the car is parked, stop polling if possible or check only occasionally. **Every four hours** is the interval in this BYD setup, not a universal recommendation.
+Use the same pattern if your vehicle integration supports it: switch to frequent updates only when the car is driving or ready to drive, using a reliable vehicle-specific signal such as ignition, movement, or a phone connected to that car's Wi-Fi. When the car is parked, stop polling if possible or check only occasionally. **Every four hours** is the interval in this BYD setup, not a universal recommendation. With a configured lock sensor, exhausting the parking grace no longer immediately switches to standby: the default intermediate telemetry interval is five minutes until the vehicle reports locked. GPS remains at standby, and a charging vehicle still gets fast telemetry. A missing/unavailable lock reading is not confirmation of locking. You can set a different optional unlocked interval; it must be supported by the selected telemetry Number. Without a lock entity, the original grace timeout still applies. This mode may wake a car that remains unlocked, so select a suitable interval for your vehicle.
 
 The goal is fewer requests and fewer unnecessary wake-ups, which can reduce standby power use on vehicles whose API wakes the car. The effect depends on the vehicle and its API. Prefer event-based telemetry or cached data that does not wake the vehicle when available, and follow the manufacturer's recommendations (for example, [Tesla Fleet API polling guidance](https://developer.tesla.com/docs/fleet-api/getting-started/best-practices#avoid-polling-device-data)).
 

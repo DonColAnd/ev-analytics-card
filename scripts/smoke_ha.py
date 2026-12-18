@@ -119,6 +119,13 @@ async def main():
             assert not calls, calls
             hass.states.async_set("sensor.smoke_phone_ssid","Home")
             await ready(lambda: values().get("polling_profile")=="preview_parking_grace")
+            from time import monotonic
+            current=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+            current.poller.policy.tail_until=monotonic()-1
+            current.poller.reconcile()
+            await ready(lambda: values().get("polling_profile")=="preview_awaiting_lock")
+            assert current.poller.diagnostics()["poll_target_telemetry"]==300
+            assert current.poller.diagnostics()["poll_target_gps"]==14400
             hass.states.async_set(lock,"off",{"device_class":"lock"})
             await ready(lambda: values().get("polling_profile")=="preview_idle")
             assert not calls, calls
