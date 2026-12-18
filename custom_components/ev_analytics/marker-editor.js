@@ -29,6 +29,10 @@ export function markerLayout(settings,defaults){
   for(const [heatId,ventId,label] of [["front_left_seat","front_left_vent","Driver seat"],["front_right_seat","front_right_vent","Passenger seat"]]){
     const heat=out.find(m=>m.id===heatId),vent=out.find(m=>m.id===ventId);
     if(!heat||!vent)continue;
+    // A previous ventilation-only marker may already have a custom position.
+    // Keep it when heating is added later, unless a heating position was set.
+    heat.x=position(c[heat.xKey],position(c[vent.xKey],heat.x));
+    heat.y=position(c[heat.yKey],position(c[vent.yKey],heat.y));
     if(heat.entity!==vent.entity)Object.assign(heat,{label,icon:"mdi:car-seat",seatControls:[heat,vent].map(({entity,display,label,icon,id})=>({entity,display,label,icon,id}))});
     out.splice(out.indexOf(vent),1);
   }
@@ -228,7 +232,10 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
     syncForms(){
       const g=this.group;
       const global=this.formInfo.schema.filter(f=>GLOBAL_STUDIO_FIELDS.includes(f.name));
-      const perCar=this.formInfo.schema.filter(f=>!GLOBAL_STUDIO_FIELDS.includes(f.name));
+      // Coordinates have a single editor: drag handles and the precise X/Y fields.
+      // Native HA forms can emit a delayed or partial data snapshot while mappings
+      // change; never let those snapshots overwrite the saved marker layout.
+      const perCar=this.formInfo.schema.filter(f=>!GLOBAL_STUDIO_FIELDS.includes(f.name)&&!(/^(marker_.+|extra_[1-3])_[xy]$/.test(f.name)));
       const assign=(el,schema,source)=>{el.schema=schema;el.computeLabel=this.formInfo.computeLabel;el.data=Object.fromEntries(schema.filter(f=>source[f.name]!==undefined).map(f=>[f.name,source[f.name]]));el.hass=this._hass;};
       assign(this.general,global,this.config);this.vehicleForm.hidden=!g;
       if(g)assign(this.vehicleForm,perCar,g.settings);
@@ -240,7 +247,7 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
       const value=e.detail?.value;if(!value||typeof value!=="object")return;
       const patch={};
       for(const field of (perCar?this.vehicleForm:this.general).schema){
-        const k=field.name;if(same(value[k],previous[k]))continue;
+        const k=field.name;if(!Object.hasOwn(value,k)||same(value[k],previous[k]))continue;
         patch[k]=value[k]??"";
       }
       // A replacement upload and explicit path are mutually exclusive.

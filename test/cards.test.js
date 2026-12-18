@@ -592,3 +592,18 @@ test("Seat configuration labels are explicit and duplicate mapping produces a us
  ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{front_left_seat:"switch.heat",front_left_vent:"switch.vent"}}});
  assert.doesNotMatch(ed.hint.textContent,/same entity is selected/);assert.equal(ed.markers[0].seatControls.length,2);
 });
+
+test("Entity form changes cannot clear saved marker positions even with partial or stale data",()=>{
+  const h={...hass,states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",unit_of_measurement:"%"}}, "switch.heat":state("off"),"switch.vent":state("off"),"climate.a":state("off"),"climate.b":state("off")}};
+  const ed=registry.get("ev-vehicle-studio").getConfigElement(),events=[];ed.dispatchEvent=e=>{events.push(e);return true;};
+  ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{front_left_vent:"switch.vent",marker_front_left_vent_x:31,marker_front_left_vent_y:47,climate_control:"climate.a",marker_climate_control_x:58,marker_climate_control_y:26,extra_1_entity:"climate.a",extra_1_x:21,extra_1_y:79}}});ed.hass=h;
+  assert.ok(!ed.vehicleForm.schema.some(f=>/^marker_.+_[xy]$/.test(f.name)));
+  ed.vehicleForm.listeners["value-changed"]({stopPropagation(){},detail:{value:{front_left_seat:"switch.heat",climate_control:"climate.b",marker_climate_control_x:"",marker_front_left_vent_x:28}}});
+  const cfg=events.at(-1).detail.config.vehicles["sensor.a"];
+  assert.equal(cfg.climate_control,"climate.b");assert.equal(cfg.front_left_vent,"switch.vent");assert.equal(cfg.marker_climate_control_x,58);assert.equal(cfg.marker_front_left_vent_x,31);assert.equal(cfg.extra_1_x,21);assert.equal(cfg.extra_1_y,79);
+  const marker=ed.markers.find(m=>m.id==="front_left_seat");assert.equal(marker.x,31);assert.equal(marker.y,47);
+  ed.marker=marker.key;ed.selectMarker();ed.x.value="34";ed.y.value="49";ed.commitNumeric();
+  const next=events.at(-1).detail.config.vehicles["sensor.a"];assert.equal(next.marker_front_left_seat_x,34);assert.equal(next.marker_front_left_seat_y,49);
+  ed.vehicleForm.listeners["value-changed"]({stopPropagation(){},detail:{value:{...ed.vehicleForm.data,front_left_seat:"",marker_front_left_seat_x:""}}});
+  assert.equal(events.at(-1).detail.config.vehicles["sensor.a"].marker_front_left_seat_x,34);
+});
