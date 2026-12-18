@@ -14,6 +14,16 @@ SENSORS = {
     "trip_distance": ("Last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
     "trip_energy": ("Last trip energy estimate", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
     "trip_history": ("Trip history", None, None, None),
+    "expected_consumption": ("Range-based consumption estimate", "kWh/100 km", None, None),
+    "trip_consumption": ("Last trip consumption estimate", "kWh/100 km", None, None),
+    "trip_cost": ("Last trip replacement cost estimate", None, None, None),
+    "charge_history": ("Charging history", None, None, None),
+    "last_charge_stored": ("Last observed charge battery energy estimate", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
+    "last_charge_grid": ("Last observed charge EVCC grid energy", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
+    "last_charge_evcc_reported_cost": ("Last reported EVCC session cost", None, None, None),
+    "last_charge_evcc_reported_rate": ("Last reported EVCC average price", None, None, None),
+    "last_charge_cost": ("Last observed charge cost estimate", None, None, None),
+    "last_charge_observed_cost": ("Last observed charge EVCC cost", None, None, None),
     "trip_duration": ("Last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, SensorStateClass.MEASUREMENT),
     "driving_energy": ("Estimated driving energy total", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
 }
@@ -30,7 +40,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class EVSensor(SensorEntity):
     _attr_should_poll = False
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"trips"})
+    _unrecorded_attributes = frozenset({"trips","charges"})
 
     def __init__(self, runtime, key, description):
         self.runtime, self.key = runtime, key
@@ -49,6 +59,14 @@ class EVSensor(SensorEntity):
         return self.runtime.values.get(self.key)
 
     @property
+    def native_unit_of_measurement(self):
+        if self.key == "last_charge_evcc_reported_rate":
+            return (self.runtime.values.get("last_charge_currency") or self.runtime.hass.config.currency)+"/kWh"
+        if self.key in ("trip_cost","last_charge_cost","last_charge_observed_cost","last_charge_evcc_reported_cost"):
+            return self.runtime.values.get("trip_cost_currency" if self.key=="trip_cost" else "last_charge_currency") or self.runtime.hass.config.currency
+        return self._attr_native_unit_of_measurement
+
+    @property
     def available(self):
         return self.native_value is not None
 
@@ -61,9 +79,16 @@ class EVSensor(SensorEntity):
             sources = {"ignition": "ignition", "charging": "charging", "plug": "plug",
                        "lock": "display_lock" if self.runtime.data.get("display_lock") else "poll_lock",
                        "outdoor_temperature": "outdoor_temp", "location": "location"}
-            sources.update({key: key for key in DASHBOARD_FIELDS if key != "display_lock"})
+            sources.update({key: key for key in DASHBOARD_FIELDS if key != "display_lock" and not key.startswith("evcc_")})
             attrs["ev_analytics_sources"] = {key: self.runtime.data[source]
                 for key, source in sources.items() if self.runtime.data.get(source)}
+            identity = {key: self.runtime.data.get(source) for key,source in {
+                "vehicle":"evcc_vehicle","value":"evcc_vehicle_value","charging":"evcc_charging","connected":"evcc_connected",
+                "cost":"evcc_session_cost","rate":"evcc_session_rate","power":"evcc_power","energy":"evcc_session_energy",
+                "target":"evcc_target","time":"evcc_time","end":"evcc_end","mode":"evcc_mode",
+                "pv":"evcc_pv_share","error":"evcc_error","complete":"evcc_complete"}.items() if self.runtime.data.get(source)}
+            if identity.get("vehicle") and identity.get("value"):
+                attrs["ev_analytics_evcc"] = identity
             images = {}
             for key in ("image", "interior_image"):
                 local = self.runtime.data.get(key)
@@ -74,11 +99,14 @@ class EVSensor(SensorEntity):
         if self.key == "range":
             for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc",
                       "range_basis", "last_charge_full_range", "learned_ranges",
-                      "comparable_temperature_samples", "outside_temperature_c", "odometer_updated", "soc_updated"):
+                      "comparable_temperature_samples", "outside_temperature_c", "odometer_updated", "soc_updated",
+                      "charge_reference_source", "charge_reference_at"):
                 attrs[k] = v.get(k)
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
         if self.key == "trip_history":
             attrs["trips"] = v.get("trips", [])
+        if self.key == "charge_history":
+            attrs["charges"] = v.get("charges", [])
         if self.key == "polling_profile":
             for k in ("poll_target_telemetry", "poll_target_gps", "poll_phone_connected"):
                 attrs[k] = v.get(k)

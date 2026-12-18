@@ -5,6 +5,7 @@ import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC, OUTDOOR_TEMP, RANGE_LEARNING, LOCATION,
+    EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY,
 )
 from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
@@ -52,6 +53,9 @@ OPTIONAL = {
     vol.Optional(EVCC_CONNECTED): entity("binary_sensor"),
     vol.Optional(EVCC_VEHICLE): entity("select", "sensor", "input_select"),
     vol.Optional(EVCC_VALUE): selector.TextSelector(),
+    vol.Optional(EVCC_GRID_TOTAL): entity("sensor"),
+    vol.Optional(EVCC_SESSION_COST): entity("sensor"),
+    vol.Optional(EVCC_SESSION_RATE): entity("sensor"),
     vol.Required(POLL_MODE, default="off"): select(("off", "Off"), ("preview", "Preview only (no vehicle calls)"), ("control", "Control polling")),
     vol.Required(POLL_LAYOUT, default="byd"): select(("byd", "BYD: separate telemetry and GPS"), ("single", "Single polling interval")),
 }
@@ -59,6 +63,10 @@ CALIBRATION = {
     vol.Required(CAPACITY, default=74.8): numeric(1, 200, 0.1, "kWh"),
     vol.Required(FALLBACK, default=304): numeric(150, 500, 1, "km"),
     vol.Required(RANGE_LEARNING, default=True): selector.BooleanSelector(),
+    vol.Optional(HOME_PRICE): numeric(0, 10, .001, "currency/kWh"),
+    vol.Optional(OTHER_PRICE): numeric(0, 10, .001, "currency/kWh"),
+    vol.Optional(DRIVING_PRICE): numeric(0, 10, .001, "currency/kWh"),
+    vol.Required(CHARGE_EFFICIENCY, default=90): numeric(50, 100, 1, "%"),
 }
 POLLING = {
     vol.Optional(POLL_PHONES): entity_multiple("sensor"),
@@ -124,6 +132,9 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self._form("optional", OPTIONAL)
         data = {k: v for k, v in user_input.items() if isinstance(v, str) and v.strip()}
+        for field in (EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE):
+            if field in data and not (data.get(EVCC_VEHICLE) and data.get(EVCC_VALUE) and data.get(EVCC_CHARGING)):
+                return self._form("optional", OPTIONAL, {field: "meter_identity"}, user_input)
         if bool(data.get(EVCC_VEHICLE)) != bool(data.get(EVCC_VALUE)):
             return self._form("optional", OPTIONAL, {"base": "evcc_vehicle_pair"}, user_input)
         if (EVCC_CONNECTED in data or EVCC_VEHICLE in data) and EVCC_CHARGING not in data:
@@ -207,6 +218,9 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 return self._form("dashboard", DASHBOARD, {key: "invalid_local_image"}, user_input)
             if value:
                 data[key] = value
+        for key in DASHBOARD_FIELDS:
+            if key.startswith("evcc_") and user_input.get(key) and not (self._draft.get(EVCC_VEHICLE) and self._draft.get(EVCC_VALUE)):
+                return self._form("dashboard", DASHBOARD, {key:"meter_identity"}, user_input)
         data.update({key: value for key in DASHBOARD_FIELDS
                      if isinstance(value := user_input.get(key), str) and value})
         data = {**self._draft, **data}

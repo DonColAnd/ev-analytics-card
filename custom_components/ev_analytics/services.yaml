@@ -28,3 +28,40 @@ mark_charge:
           step: 0.1
           unit_of_measurement: "%"
           mode: box
+
+set_record_price:
+  name: Set a saved trip or non-EVCC charging price
+  description: Edit one saved record's estimated electricity cost without changing distance, energy or range learning. Use the record ID from the history sensor or the dashboard editor.
+  fields:
+    entry_id:
+      name: Vehicle
+      required: true
+      selector:
+        config_entry:
+          integration: ev_analytics
+    record_type:
+      name: Type
+      required: true
+      selector:
+        select:
+          options:
+            - trip
+            - charge
+    record_id:
+      name: Saved record ID (from history sensor)
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 4102444800000
+          step: 1
+          mode: box
+    price_per_kwh:
+      name: Electricity price per grid kWh
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.001
+          mode: box

@@ -8,6 +8,7 @@ import "../custom_components/ev_analytics/ev-analytics-card.js";
 window.loadCardHelpers = async () => ({createCardElement(config) { const el=document.createElement("p");el.textContent=config.type==="map"?"Native Home Assistant map appears here using the configured GPS entity. This preview does not load map tiles.":"Recorder history chart appears here in Home Assistant.";return el; }});
 const sensor=(state,unit_of_measurement,state_class)=>({state:String(state),attributes:{unit_of_measurement,state_class}});
 const demo = [
+  ["ev-vehicle-studio",{vehicles:{"sensor.battery":{interior_image:"/local/demo-interior.svg",front_left:"binary_sensor.demo_door",cabin_temperature:"sensor.demo_cabin",charge_target:"sensor.demo_target",climate_control:"climate.demo_cabin",front_left_seat:"switch.demo_seat",lock_control:"lock.demo_car",charge_error:"binary_sensor.demo_error"}}}],
   ["ev-vehicle-ultra",{vehicles:{"sensor.battery":{interior_image:"/local/demo-interior.svg",front_left:"binary_sensor.demo_door",cabin_temperature:"sensor.demo_cabin",charge_power:"sensor.demo_power"}}}],
   ["ev-vehicle-overview",{name:"BYD Atto 3 EVO",soc:"sensor.battery",range:"sensor.range",odometer:"sensor.odometer"}],
   ["ev-trip-analytics",{distance:"sensor.distance",energy:"sensor.trip_energy",price_per_kwh:0.30,trip_history:"sensor.trip_log"}],
@@ -24,11 +25,20 @@ Object.assign(hass.states,{
   "binary_sensor.demo_door":{state:"off",attributes:{device_class:"door"}},
   "binary_sensor.demo_lock":{state:"off",attributes:{device_class:"lock"}},
   "binary_sensor.demo_plug":{state:"on",attributes:{device_class:"plug"}},
-  "binary_sensor.demo_charge":{state:"on",attributes:{device_class:"battery_charging"}}
+  "binary_sensor.demo_charge":{state:"off",attributes:{device_class:"battery_charging"}},
+  "binary_sensor.demo_error":sensor("off"),"sensor.demo_target":sensor(90,"%"),
+  "sensor.demo_session_energy":sensor(14.8,"kWh"),"sensor.demo_left":{...sensor(109,"min"),last_updated:"2026-12-17T18:25:00Z"},
+  "sensor.demo_cost":sensor(2.64,"EUR"),"sensor.demo_pv":sensor(73,"%"),"select.demo_mode":sensor("minpv"),
+  "sensor.demo_vehicle":sensor("byd"),"binary_sensor.demo_evcc":sensor("off"),"binary_sensor.demo_evcc_connected":sensor("on"),
+  "lock.demo_car":sensor("locked"),"climate.demo_cabin":sensor("heat"),"switch.demo_seat":sensor("on"),
+  "sensor.demo_consumption":sensor(27.5,"kWh/100 km"),"sensor.demo_charge_history":{state:"1",attributes:{charges:[{record_id:1797500000000,start:1797500000,end:1797500010,source:"soc_inferred",start_soc:70,end_soc:80,stored_kwh:7.48,estimated_grid_kwh:8.31,estimated_cost:4.9,currency:"EUR",price_per_kwh:.59,price_source:"manual"}]}}
 });
-attach("sensor.demo_since","since_charge");
+attach("sensor.demo_since","since_charge");attach("sensor.demo_consumption","expected_consumption");attach("sensor.demo_charge_history","charge_history");
 for(const [id,key] of [["sensor.ford_battery","soc"],["sensor.ford_range","range"],["sensor.ford_odometer","odometer"]])attach(id,key,"Ford Kuga","ford");
 hass.states["sensor.battery"].attributes.ev_analytics_sources={lock:"binary_sensor.demo_lock",plug:"binary_sensor.demo_plug",charging:"binary_sensor.demo_charge",location:"device_tracker.demo_byd"};
+hass.states["sensor.battery"].attributes.ev_analytics_evcc={vehicle:"sensor.demo_vehicle",value:"byd",connected:"binary_sensor.demo_evcc_connected",charging:"binary_sensor.demo_evcc",power:"sensor.demo_power",energy:"sensor.demo_session_energy",time:"sensor.demo_left",cost:"sensor.demo_cost",pv:"sensor.demo_pv",mode:"select.demo_mode"};
+hass.config={currency:"EUR",time_zone:"Europe/Berlin"};
+window.demoStudio={setState(id,value){hass.states[id]={...hass.states[id],state:String(value)};for(const card of document.querySelectorAll("#cards>*"))card.hass={...hass,states:{...hass.states}};},hass};
 customElements.define("ha-icon",class extends HTMLElement {connectedCallback(){const icons={"mdi:car-electric":"◈","mdi:car-seat":"▧","mdi:chart-line":"⌁","mdi:ev-station":"ϟ","mdi:map-marker":"⌖","mdi:lock-outline":"◉","mdi:power-plug":"⊕","mdi:lightning-bolt":"ϟ"};this.textContent=icons[this.getAttribute("icon")]??"•";}});
 for (const [type,cfg] of demo){const card=document.createElement(type);card.setConfig(cfg);card.hass=hass;document.querySelector("#cards").append(card);}
 </script></html>

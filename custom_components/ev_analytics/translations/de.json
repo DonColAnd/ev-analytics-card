@@ -46,7 +46,10 @@
           "poll_mode": "Smart Polling",
           "poll_layout": "Polling source type",
           "outdoor_temp": "Outdoor temperature (optional)",
-          "location": "Vehicle GPS / location (optional)"
+          "location": "Vehicle GPS / location (optional)",
+          "evcc_grid_total": "EVCC lifetime charged energy meter (optional)",
+          "evcc_session_cost": "EVCC session total cost (optional)",
+          "evcc_session_rate": "EVCC session average price per kWh (optional)"
         },
         "data_description": {
           "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
@@ -54,7 +57,10 @@
           "poll_mode": "Off stays read-only. Preview shows target intervals without changing them. Control changes the selected interval entities.",
           "poll_layout": "Use separate telemetry and GPS for BYD, or one writable Number entity for other vehicle integrations. Leave polling off for push-only sources.",
           "outdoor_temp": "Select a local outdoor temperature sensor in °C or °F. Leave blank to learn only from driving history.",
-          "location": "Choose the GPS device tracker or a sensor with latitude and longitude attributes for the Vehicle Ultra map. It does not change polling or store route history."
+          "location": "Choose the GPS device tracker or a sensor with latitude and longitude attributes for the Vehicle Ultra map. It does not change polling or store route history.",
+          "evcc_grid_total": "Choose a cumulative kWh/Wh meter, not a session counter. Requires exact EVCC vehicle selection. Energy observed during the session is not an invoice.",
+          "evcc_session_cost": "Map EVCC sessionPrice, with the same currency as Home Assistant. Not a lifetime total.",
+          "evcc_session_rate": "Map EVCC sessionPricePerKWh, with currency/kWh units. The last matched update is stored."
         }
       },
       "calibration": {
@@ -63,10 +69,18 @@
         "data": {
           "capacity": "Usable battery capacity",
           "fallback": "Starting range at 100%",
-          "range_learning": "Learn from completed trips"
+          "range_learning": "Learn from completed trips",
+          "home_price": "EVCC charging price per grid kWh (optional)",
+          "other_price": "Non-EVCC charging price per grid kWh (optional)",
+          "driving_price": "Replacement electricity price per grid kWh (optional)",
+          "charge_efficiency": "Assumed charging efficiency"
         },
         "data_description": {
-          "range_learning": "After enough qualifying driving data, use a local history-based estimate. Turn off to keep the original since-charge calculation."
+          "range_learning": "After enough qualifying driving data, use a local history-based estimate. Turn off to keep the original since-charge calculation.",
+          "home_price": "Use your home effective electricity tariff, in Home Assistant's local currency. Leave empty when unknown.",
+          "other_price": "Only set if you want to estimate non-EVCC tariff. Non-EVCC is not necessarily public charging.",
+          "driving_price": "A flat replacement-cost assumption for trips, not the original purchase cost of energy in the battery.",
+          "charge_efficiency": "Used only for estimates of grid energy and cost, never for driving consumption or learned range."
         }
       },
       "polling": {
@@ -96,7 +110,7 @@
       },
       "dashboard": {
         "title": "Vehicle dashboard (optional)",
-        "description": "Personalise the Vehicle Ultra card. Upload your own exterior and top-view pictures, or enter existing /local/ paths. Choose only entities belonging to this vehicle. Tap an overlay to open its native Home Assistant control or detail dialog. Leave any fields blank to skip them.",
+        "description": "Personalise the Vehicle Ultra card. Upload your own exterior and top-view pictures, or enter existing /local/ paths. Choose only entities belonging to this vehicle. Tap an overlay to open its native Home Assistant control or detail dialog. Leave any fields blank to skip them. For Studio, vehicle-specific inputs and EVCC loadpoint inputs are separate. Shared EVCC values are only displayed if its selected vehicle matches this entry.",
         "data": {
           "image_upload": "Upload side / exterior image",
           "interior_image_upload": "Upload top-view / interior image",
@@ -119,14 +133,46 @@
           "rear_right_seat": "Rear right seat heating / ventilation",
           "charge_power": "Charging power",
           "charge_target": "Charging target",
-          "charge_time": "Time until charged"
+          "charge_time": "Time until charged",
+          "windows": "Combined window status",
+          "window_front_left": "Front left window control",
+          "window_front_right": "Front right window control",
+          "window_rear_left": "Rear left window control",
+          "window_rear_right": "Rear right window control",
+          "lock_control": "Central lock control",
+          "trunk_control": "Trunk control",
+          "front_defrost": "Front windshield heating / defrost",
+          "rear_defrost": "Rear windshield heating",
+          "front_left_vent": "Driver seat ventilation",
+          "front_right_vent": "Passenger seat ventilation",
+          "charge_energy": "Vehicle session energy",
+          "charge_end": "Vehicle estimated charging end (timestamp)",
+          "charge_cost": "Vehicle-specific current session cost",
+          "charge_mode": "Vehicle-specific charging mode",
+          "charge_pv": "Vehicle-specific PV share",
+          "charge_error": "Vehicle charging fault",
+          "charge_complete": "Vehicle charging completed",
+          "evcc_power": "EVCC current charging power",
+          "evcc_session_energy": "EVCC current session energy",
+          "evcc_target": "EVCC target SOC",
+          "evcc_time": "EVCC remaining charging time",
+          "evcc_end": "EVCC charging end timestamp",
+          "evcc_mode": "EVCC mode",
+          "evcc_pv_share": "EVCC session PV share",
+          "evcc_error": "EVCC charge error",
+          "evcc_complete": "EVCC charge completed"
         },
         "data_description": {
           "image": "Use a /local/ path if you already have an image in /config/www/. This takes precedence over an uploaded exterior image.",
           "interior_image": "Use a /local/ path for an existing top-view image. This takes precedence over the uploaded image.",
           "image_upload": "Choose the image from your device; it is stored by Home Assistant.",
           "interior_image_upload": "Choose an overhead view (front of the car at the top).",
-          "climate_control": "Select the actual climate entity or switch for your car, not an unrelated device."
+          "climate_control": "Select the actual climate entity or switch for your car, not an unrelated device.",
+          "charge_power": "Vehicle-specific power only; use the dedicated EVCC field for a shared wallbox.",
+          "evcc_power": "Choose the loadpoint power for the same EVCC selected-vehicle entity configured earlier.",
+          "evcc_pv_share": "Use the EVCC session solar percentage, not instantaneous site-wide PV power.",
+          "charge_error": "Map a binary fault which is on when charging has failed.",
+          "charge_complete": "Optional explicit completed state; do not map the charging signal here."
         }
       }
     },
@@ -145,7 +191,8 @@
       "invalid_single_device": "Choose an enabled polling Number entity for this vehicle.",
       "unsupported_interval": "This number entity does not support the interval. Check its unit, minimum, maximum, and step.",
       "invalid_uploaded_image": "Choose an image uploaded through Home Assistant.",
-      "invalid_local_image": "Use a /local/ image path without parent-directory segments."
+      "invalid_local_image": "Use a /local/ image path without parent-directory segments.",
+      "meter_identity": "Select the EVCC charging and exact vehicle mapping before assigning a shared meter."
     },
     "abort": {
       "reconfigure_successful": "Vehicle setup updated."
@@ -182,6 +229,36 @@
       },
       "trip_history": {
         "name": "Fahrtenbuch"
+      },
+      "trip_consumption": {
+        "name": "Last trip consumption estimate"
+      },
+      "trip_cost": {
+        "name": "Last trip replacement cost estimate"
+      },
+      "charge_history": {
+        "name": "Charging history"
+      },
+      "last_charge_stored": {
+        "name": "Last observed charge battery energy estimate"
+      },
+      "last_charge_grid": {
+        "name": "Last observed charge EVCC grid energy"
+      },
+      "last_charge_cost": {
+        "name": "Last observed charge cost estimate"
+      },
+      "last_charge_observed_cost": {
+        "name": "Last observed charge EVCC cost"
+      },
+      "expected_consumption": {
+        "name": "Range-based consumption estimate"
+      },
+      "last_charge_evcc_reported_cost": {
+        "name": "Last reported EVCC session cost"
+      },
+      "last_charge_evcc_reported_rate": {
+        "name": "Last reported EVCC average price"
       }
     }
   }

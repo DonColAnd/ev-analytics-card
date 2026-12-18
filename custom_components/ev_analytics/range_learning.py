@@ -45,6 +45,15 @@ class RangeLearner:
     @classmethod
     def from_store(cls, data, keep_temperature=True):
         obj = cls(**{k: data[k] for k in (f.name for f in fields(cls)) if k in (data or {})})
+        used=set()
+        for trip in obj.trips:
+            rid=trip.get("record_id")
+            if not isinstance(rid,int) or rid<=0 or rid in used:
+                rid=max(int(trip.get("end",0)*1000),max(used,default=0)+1)
+                while rid in used:
+                    rid+=1
+                trip["record_id"]=rid
+            used.add(rid)
         if not keep_temperature:
             obj.samples = [{**s, "temp": None} for s in obj.samples]
             if obj.pending is not None:
@@ -87,10 +96,14 @@ class RangeLearner:
         if previous_trip and not active_trip:
             start_soc = before.get("trip_start_soc")
             if tracker.last_trip_km is not None and tracker.last_trip_km > 0:
-                qualified = (not before.get("charged_in_trip") and not tracker.charged_in_trip
-                             and not charging and start_soc is not None and soc is not None
-                             and 0 <= soc <= start_soc)
-                drop = start_soc - soc if qualified else None
+                if hasattr(tracker, "last_trip_soc_drop"):
+                    drop = tracker.last_trip_soc_drop
+                    qualified = drop is not None
+                else:
+                    qualified = (not before.get("charged_in_trip") and not tracker.charged_in_trip
+                                 and not charging and start_soc is not None and soc is not None
+                                 and 0 <= soc <= start_soc)
+                    drop = start_soc - soc if qualified else None
                 temp = None
                 if self.trip_temp_km >= 0.75 * tracker.last_trip_km:
                     temp = round(self.trip_temp_sum / self.trip_temp_km, 1)
@@ -102,6 +115,14 @@ class RangeLearner:
                                 "ended_at": round(before.get("off_since") or now),
                                 "minutes": round(duration / 60, 1) if duration is not None else None,
                                 "kwh": round(energy, 3) if energy is not None and qualified else None}
+                if getattr(tracker,"last_trip_id",None) is not None:
+                    self.pending["record_id"]=tracker.last_trip_id
+                if qualified and getattr(tracker, "last_trip_efficiency", None) is not None:
+                    self.pending.update(efficiency=tracker.last_trip_efficiency,
+                                        price_per_kwh=tracker.last_trip_price,
+                                        currency=tracker.last_trip_currency)
+                if getattr(tracker, "last_trip_cost", None) is not None and qualified:
+                    self.pending.update(cost=round(tracker.last_trip_cost,2), price_source="configured")
             self.trip_prev_km = None
             self.trip_temp_km = self.trip_temp_sum = 0.0
 
@@ -113,8 +134,14 @@ class RangeLearner:
         if trip.get("temp_km", km) < 0.75 * km:
             temp = None
         if trip.get("ended_at") is not None:
-            record = {"end": trip["ended_at"], "km": round(km, 1), "min": trip.get("minutes"),
+            rid=trip.get("record_id") or max(int(trip["ended_at"]*1000),1)
+            used={r.get("record_id") for r in self.trips}
+            while rid in used: rid+=1
+            record = {"record_id":rid,"end": trip["ended_at"], "km": round(km, 1), "min": trip.get("minutes"),
                       "kwh": trip.get("kwh"), "temp_c": temp}
+            for key in ("efficiency","price_per_kwh","currency","cost","price_source"):
+                if trip.get(key) is not None:
+                    record[key]=trip[key]
             self.trips = (self.trips + [record])[-MAX_TRIPS:]
         if not (learning and trip.get("train", True) and drop is not None and km <= 500 and 0 <= drop <= 100):
             return
@@ -136,6 +163,21 @@ class RangeLearner:
                                            "soc":round(self.bucket_drop,3),
                                            "temp":temp}])[-MAX_SAMPLES:]
         self.bucket_km = self.bucket_drop = self.bucket_temp_km = self.bucket_temp_sum = 0.0
+
+    def set_trip_price(self, record_id, price, fallback_efficiency, currency):
+        """Apply a retrospective replacement price to one saved trip only."""
+        matches = [trip for trip in self.trips if trip.get("record_id")==record_id]
+        if len(matches)!=1 or not isinstance(price,(int,float)) or not isfinite(price) or not 0<=price<=10:
+            raise ValueError("Trip record is missing or ambiguous.")
+        trip=matches[0]
+        energy=trip.get("kwh")
+        efficiency=trip.get("efficiency",fallback_efficiency)
+        if not isinstance(energy,(int,float)) or not isfinite(energy) or energy<=0 or not .5<=efficiency<=1:
+            raise ValueError("The trip has no usable energy estimate.")
+        updated={**trip,"price_per_kwh":price,"price_source":"manual","efficiency":efficiency,
+                 "currency":trip.get("currency") or currency,"cost":round(energy/efficiency*price,2)}
+        self.trips=[updated if t is trip else t for t in self.trips]
+        return updated
 
     def estimate(self, temperature):
         """Return full-range km, method, and count of comparable temperature samples."""

@@ -190,7 +190,7 @@ async def main():
             image_id = upload["id"]
             assert (hass.data["image_upload"].image_dir / image_id / "original").is_file()
             result=await flow.async_configure(fid,{"image_upload":{"media_content_id":"media-source://image_upload/"+image_id,"media_content_type":"image/png"},
-                "interior_image":"/local/synthetic-top.png","climate_control":"climate.synthetic"})
+                "interior_image":"/local/synthetic-top.png","climate_control":"climate.synthetic","front_left_vent":"switch.synthetic_vent","lock_control":"lock.synthetic"})
             assert result["reason"]=="reconfigure_successful",result
             await hass.async_block_till_done()
             runtime=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
@@ -199,6 +199,7 @@ async def main():
             runtime.refresh()
             cold=runtime.values["range"]
             assert runtime.values["range_basis"]=="learned_temperature",runtime.values
+            assert abs(runtime.values["expected_consumption"]-100*74.8/runtime.values["full_range"])<.01
             hass.states.async_set("sensor.smoke_outdoor","20",{"unit_of_measurement":"°C"})
             await ready(lambda: runtime.values["range"] > cold)
             hass.states.async_set("sensor.smoke_outdoor","unavailable",{"unit_of_measurement":"°C"})
@@ -228,10 +229,12 @@ async def main():
             assert reports()["soc"].attributes["ev_analytics_sources"]["ignition"] == ignition
             assert reports()["soc"].attributes["ev_analytics_sources"]["location"] == "device_tracker.smoke_location"
             assert reports()["soc"].attributes["ev_analytics_sources"]["climate_control"] == "climate.synthetic"
+            assert reports()["soc"].attributes["ev_analytics_sources"]["front_left_vent"] == "switch.synthetic_vent"
+            assert reports()["soc"].attributes["ev_analytics_sources"]["lock_control"] == "lock.synthetic"
             assert reports()["soc"].attributes["ev_analytics_images"] == {"image":f"/api/image/serve/{image_id}/original","interior_image":"/local/synthetic-top.png"}
             assert "latitude" not in reports()["soc"].attributes and "longitude" not in reports()["soc"].attributes
             trip=reports()["trip_history"].attributes["trips"][0]
-            assert set(trip)=={"end","km","min","kwh","temp_c"} and trip["km"]==27 and trip["temp_c"]==4,trip
+            assert {"end","km","min","kwh","temp_c"} <= set(trip) and trip["km"]==27 and trip["temp_c"]==4,trip
             assert trip["kwh"]>0
             assert reports()["range"].attributes["soc_updated"] and reports()["range"].attributes["odometer_updated"]
             await hass.config_entries.async_reload(entry.entry_id)
@@ -240,7 +243,80 @@ async def main():
             print("HA runtime: trip log, delayed odometer correction, local persistence across reload, range input timestamps, GPS reference and real native image storage verified.")
 
 
-
+            # End-to-end Trip Intelligence: isolated sensor events, exact EVCC
+            # identity, tariffs, energy units, and persistence through reload.
+            hass.states.async_set("binary_sensor.smoke_evcc_charging","off")
+            hass.states.async_set("binary_sensor.smoke_evcc_connected","off")
+            hass.states.async_set("sensor.smoke_evcc_vehicle","this-car")
+            hass.states.async_set("sensor.smoke_evcc_total","100000",{"unit_of_measurement":"Wh","state_class":"total_increasing"})
+            hass.states.async_set("sensor.smoke_evcc_cost","9",{"unit_of_measurement":hass.config.currency})
+            hass.states.async_set("sensor.smoke_evcc_rate",".8",{"unit_of_measurement":hass.config.currency+"/kWh"})
+            fid=(await flow.async_init(DOMAIN,context={"source":"reconfigure","entry_id":entry.entry_id}))["flow_id"]
+            await flow.async_configure(fid,{"name":"Test EV","odometer":"sensor.smoke_odometer",
+                                           "soc":"sensor.smoke_soc","ignition":ignition})
+            res=await flow.async_configure(fid,{"poll_mode":"off","outdoor_temp":"sensor.smoke_outdoor",
+                "evcc_charging":"binary_sensor.smoke_evcc_charging","evcc_connected":"binary_sensor.smoke_evcc_connected",
+                "evcc_vehicle":"sensor.smoke_evcc_vehicle","evcc_vehicle_value":"this-car","evcc_grid_total":"sensor.smoke_evcc_total",
+                "evcc_session_cost":"sensor.smoke_evcc_cost","evcc_session_rate":"sensor.smoke_evcc_rate"})
+            assert res["step_id"]=="calibration",res
+            res=await flow.async_configure(fid,{"capacity":74.8,"fallback":304,"range_learning":True,
+                                               "home_price":.3,"other_price":.55,"driving_price":.3,"charge_efficiency":90})
+            assert res["step_id"]=="dashboard",res
+            res=await flow.async_configure(fid,{"evcc_power":"sensor.smoke_evcc_power","evcc_pv_share":"sensor.smoke_evcc_solar","evcc_session_energy":"sensor.smoke_evcc_energy"})
+            assert res["reason"]=="reconfigure_successful",res
+            await hass.async_block_till_done()
+            evcc=reports()["soc"].attributes["ev_analytics_evcc"]
+            assert evcc["value"]=="this-car" and evcc["vehicle"]=="sensor.smoke_evcc_vehicle" and evcc["power"]=="sensor.smoke_evcc_power" and evcc["pv"]=="sensor.smoke_evcc_solar"
+            assert evcc["cost"]=="sensor.smoke_evcc_cost"
+            runtime=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+            hass.states.async_set("sensor.smoke_soc","78",{"unit_of_measurement":"%"})
+            await ready(lambda: runtime.values["charge_reference_source"]=="soc_inferred")
+            assert runtime.values["last_charge_stored"]==7.48,runtime.values
+            assert runtime.values["since_charge"]==0 and runtime.values["charge_history"]==1
+            charge_id=runtime.values["charges"][0]["record_id"]
+            await hass.services.async_call(DOMAIN,"set_record_price",{"entry_id":entry.entry_id,
+                "record_type":"charge","record_id":charge_id,"price_per_kwh":.59},blocking=True)
+            assert runtime.values["last_charge_cost"]==4.9 and runtime.values["charges"][0]["price_source"]=="manual"
+            hass.states.async_set(ignition,"on")
+            await ready(lambda: runtime.tracker.trip_start_at is not None)
+            hass.states.async_set("sensor.smoke_odometer","787",{"unit_of_measurement":"km"})
+            hass.states.async_set("sensor.smoke_soc","73",{"unit_of_measurement":"%"})
+            hass.states.async_set(ignition,"off")
+            await ready(lambda: runtime.tracker.off_since is not None)
+            runtime.tracker.off_since-=310
+            runtime.refresh()
+            assert runtime.values["trip_consumption"]==18.7 and runtime.values["trip_cost"]==1.25,runtime.values
+            runtime.learner.pending["until"]=0
+            runtime.refresh()
+            trip_id=runtime.values["trips"][-1]["record_id"]
+            await hass.services.async_call(DOMAIN,"set_record_price",{"entry_id":entry.entry_id,
+                "record_type":"trip","record_id":trip_id,"price_per_kwh":.59},blocking=True)
+            assert runtime.values["trip_cost"]==2.45 and runtime.values["trips"][-1]["price_source"]=="manual"
+            hass.states.async_set("binary_sensor.smoke_evcc_connected","on")
+            hass.states.async_set("binary_sensor.smoke_evcc_charging","on")
+            await ready(lambda: runtime.tracker.charge_session is not None)
+            hass.states.async_set("sensor.smoke_evcc_cost","2.20",{"unit_of_measurement":hass.config.currency})
+            hass.states.async_set("sensor.smoke_evcc_rate",".19",{"unit_of_measurement":hass.config.currency+"/kWh"})
+            hass.states.async_set("sensor.smoke_evcc_total","112000",{"unit_of_measurement":"Wh","state_class":"total_increasing"})
+            hass.states.async_set("sensor.smoke_soc","83",{"unit_of_measurement":"%"})
+            await ready(lambda: runtime.values["last_charge_grid"]==12)
+            assert runtime.values["charge_reference_source"]=="evcc" and runtime.values["last_charge_stored"]==7.48
+            assert runtime.values["last_charge_observed_cost"]==3.6 and runtime.values["last_charge_cost"]==2.49
+            assert runtime.values["last_charge_evcc_reported_cost"]==2.2 and runtime.values["last_charge_evcc_reported_rate"]==.19
+            hass.states.async_set("binary_sensor.smoke_evcc_charging","off")
+            hass.states.async_set("binary_sensor.smoke_evcc_connected","off")
+            hass.states.async_set("sensor.smoke_evcc_vehicle","different-car")
+            hass.states.async_set("sensor.smoke_evcc_total","130000",{"unit_of_measurement":"Wh","state_class":"total_increasing"})
+            await hass.async_block_till_done()
+            assert runtime.values["last_charge_grid"]==12
+            await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            runtime=hass.config_entries.async_get_entry(entry.entry_id).runtime_data
+            assert runtime.values["charge_history"]==2 and runtime.values["last_charge_grid"]==12
+            assert runtime.values["last_charge_evcc_reported_cost"]==2.2
+            assert runtime.values["charges"][0]["price_source"]=="manual" and runtime.values["trips"][-1]["price_source"]=="manual"
+            assert not any("latitude" in c or "longitude" in c for c in runtime.values["charges"])
+            print("HA runtime: non-EVCC SOC charging, matched EVCC metering and tariff estimates, trip consumption/cost, EVCC reported costs, retrospective price actions and history persistence verified.")
 
         finally:
             await hass.async_stop(force=True)

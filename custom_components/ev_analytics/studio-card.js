@@ -1,0 +1,420 @@
+/* EV Analytics Studio. Presentation only: all data is read from HA entities
+ * and all vehicle actions open native HA dialogs. No polling or car commands. */
+const N=v=>typeof v==="number"&&Number.isFinite(v)?v:typeof v==="string"&&v.trim()&&Number.isFinite(Number(v))?Number(v):null;
+const state=(h,id)=>id&&h?.states?.[id];
+const available=s=>s&&!["unknown","unavailable",""].includes(s.state);
+const bool=s=>available(s)&&s.state==="on"?true:available(s)&&s.state==="off"?false:null;
+const numeric=(s,units,min=0,max=Infinity)=>{
+  if(!available(s))return null;
+  const n=N(s.state),factor=units[s.attributes?.unit_of_measurement??""];
+  return n===null||factor===undefined||n*factor<min||n*factor>max?null:n*factor;
+};
+const power=s=>numeric(s,{"W":.001,"kW":1,"MW":1000});
+const energy=s=>numeric(s,{"Wh":.001,"kWh":1,"MWh":1000});
+const percent=s=>numeric(s,{"%":1,"":1},0,100);
+const duration=s=>numeric(s,{"s":1,"sec":1,"min":60,"h":3600,"hours":3600,"ms":.001,"ns":1e-9});
+const currencyValue=(s,currency)=>{
+  if(!available(s))return null;
+  const symbol={EUR:"€",USD:"$",GBP:"£"}[currency];
+  const unit=s.attributes?.unit_of_measurement;
+  return unit===currency||symbol&&unit===symbol?N(s.state):null;
+};
+const matching=(h,evcc)=>!!(evcc?.vehicle&&typeof evcc.value==="string"&&available(state(h,evcc.vehicle))&&state(h,evcc.vehicle).state===evcc.value);
+const validTime=s=>{
+  if(!available(s))return null;
+  const t=Date.parse(s.state);
+  return Number.isFinite(t)?t:null;
+};
+const stateText=s=>available(s)?String(s.state):null;
+const modeText=(raw,lang="en")=>({pv:"PV",minpv:"Min+PV",now:lang==="de"?"Sofortladen":"Fast",off:lang==="de"?"Aus":"Off",smart:"Smart"}[String(raw).toLowerCase()]??raw);
+const solarMode=raw=>["pv","solar","pv-überschuss","solar charging"].includes(String(raw).trim().toLowerCase());
+
+/** Strictly vehicle-scoped, deterministic charging presentation. Cable alone never animates. */
+export function resolveChargeDisplay(hass, group, soc) {
+  const c=group.settings??{}, e=group.evcc??{}, matched=matching(hass,e);
+  const own=k=>state(hass,c[k]);
+  const wallConnected=matched?bool(state(hass,e.connected)):null;
+  const reportedWallActive=matched?bool(state(hass,e.charging)):null;
+  const wallContext=matched&&wallConnected!==false&&(wallConnected===true||reportedWallActive===true);
+  const wall=k=>wallContext?state(hass,e[k]):null;
+  const ownActive=bool(own("charging")), wallActive=wallContext?reportedWallActive:null;
+  const active=ownActive===true||wallActive===true;
+  const ownConnected=bool(own("plug"));
+  // A disconnected home wallbox is not proof the car is unplugged elsewhere.
+  const connected=ownConnected===true||wallConnected===true?true:ownConnected===false?false:null;
+  // A shared loadpoint's fields are read only when the exact selected vehicle
+  // is matched. Vehicle-specific inputs remain independent of that loadpoint.
+  const pick=(k,w,fn)=>fn(wall(w))??fn(own(k));
+  const target=pick("charge_target","target",percent);
+  const rawMode=pick("charge_mode","mode",stateText);
+  const fault=bool(own("charge_error"))===true||bool(wall("error"))===true;
+  const complete=bool(own("charge_complete"))===true||bool(wall("complete"))===true;
+  const knownNotActive=ownActive===false||wallActive===false;
+  let kind="unknown";
+  if(fault)kind="error";
+  else if(active)kind=solarMode(rawMode)?"pv":"active";
+  else if(connected!==false&&complete)kind="done";
+  else if(connected===true&&(knownNotActive&&N(soc)!==null&&target!==null&&soc>=target))kind="done";
+  else if(connected===true)kind="waiting";
+  else if(connected===false)kind="idle";
+  const remaining=pick("charge_time","time",duration);
+  let eta=pick("charge_end","end",validTime),etaDerived=false;
+  if(eta===null&&remaining!==null){
+    const src=duration(wall("time"))!==null?wall("time"):own("charge_time");
+    const updated=Date.parse(src?.last_updated);
+    if(Number.isFinite(updated)){eta=updated+remaining*1000;etaDerived=true;}
+  }
+  const curr=hass?.config?.currency??"EUR";
+  const fields={
+    power:pick("charge_power","power",power),energy:pick("charge_energy","energy",energy),
+    remaining,eta,target,cost:pick("charge_cost","cost",s=>currencyValue(s,curr)),
+    pv:pick("charge_pv","pv",percent),mode:rawMode,
+  };
+  return {kind,ready:bool(own("ignition"))===true,active:kind==="active"||kind==="pv",matched:wallContext,connected,fields,etaDerived,currency:curr,
+    configured:{
+      power:!!(c.charge_power||e.power),energy:!!(c.charge_energy||e.energy),
+      remaining:!!(c.charge_time||e.time),eta:!!(c.charge_end||e.end||c.charge_time||e.time),
+      target:!!(c.charge_target||e.target),cost:!!(c.charge_cost||e.cost),
+      pv:!!(c.charge_pv||e.pv),mode:!!(c.charge_mode||e.mode)
+    }};
+}
+
+const MARKERS=[
+ ["front_defrost","front_defrost","Front defrost","mdi:car-defrost-front",50,15,false,"heat"],
+ ["lock","lock_control","Central locking","mdi:lock",50,28,true,"security"],
+ ["climate_control","climate_control","Climate","mdi:air-conditioner",50,38,false,""],
+ ["front_left_seat","front_left_seat","Driver seat heat","mdi:car-seat-heater",28,43,false,"heat"],
+ ["front_right_seat","front_right_seat","Passenger seat heat","mdi:car-seat-heater",72,43,false,"heat"],
+ ["front_left_vent","front_left_vent","Driver seat ventilation","mdi:fan",28,53,false,""],
+ ["front_right_vent","front_right_vent","Passenger seat ventilation","mdi:fan",72,53,false,""],
+ ["front_left","window_front_left","Front left window","mdi:car-door",8,41,true,""],
+ ["front_right","window_front_right","Front right window","mdi:car-door",92,41,true,""],
+ ["rear_left","window_rear_left","Rear left window","mdi:car-door",8,64,true,""],
+ ["rear_right","window_rear_right","Rear right window","mdi:car-door",92,64,true,""],
+ ["rear_left_seat","rear_left_seat","Rear left seat heat","mdi:car-seat-heater",30,65,false,"heat"],
+ ["rear_right_seat","rear_right_seat","Rear right seat heat","mdi:car-seat-heater",70,65,false,"heat"],
+ ["rear_defrost","rear_defrost","Rear defrost","mdi:car-defrost-rear",50,80,false,"heat"],
+ ["trunk","trunk_control","Trunk","mdi:car-back",50,90,true,"security"],
+ ["headlights","headlights","Lights","mdi:car-light-high",78,13,false,""],
+ ["hood","hood","Hood","mdi:car",23,13,true,""],
+];
+const DE={
+ "Overview":"Übersicht","Controls":"Steuerung","Vehicle controls":"Fahrzeugsteuerung","My vehicle":"Mein Fahrzeug",
+ "Battery level":"Akkustand","Realistic range":"Reale Reichweite","Target":"Ladeziel","Parked":"Geparkt",
+ "Connected · waiting":"Verbunden · wartet","Charging":"Lädt","Solar charging":"PV-Laden","Charge complete":"Ladung abgeschlossen",
+ "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
+ "Since last charge":"Seit letzter Ladung","Range at 100%":"Reichweite bei 100%","Last trip":"Letzte Fahrt","Predicted use":"Verbrauchsprognose",
+ "Odometer":"Kilometerstand","Cabin":"Innen","Outside":"Außen","Updated":"Aktualisiert","Location":"Standort","Energy added":"Geladene Energie",
+ "Remaining":"Restzeit","Finish":"Ladeende","Cost so far":"Bisherige Kosten","PV share":"PV-Anteil","Swipe for overview":"Zur Übersicht wischen",
+ "Tap a control to open its Home Assistant dialog":"Antippen öffnet die HA-Steuerung","Range forecast":"Reichweitenprognose","Why this range?":"Warum diese Reichweite?",
+ "Charging analytics":"Ladeanalyse","Charging history":"Ladehistorie","No charging event recorded yet.":"Noch kein Ladevorgang erfasst.",
+ "Estimated cost":"Geschätzte Kosten","EVCC reported cost":"EVCC gemeldete Kosten","Observed grid energy":"Beobachtete Ladeenergie",
+ "Battery gain":"Akku-Energiezuwachs","Estimated grid energy":"Geschätzte Ladeenergie","Confirm control":"Steuerung bestätigen",
+ "Open control":"Steuerung öffnen","Cancel":"Abbrechen","Unavailable":"Nicht verfügbar","Set up EV Analytics for at least one vehicle.":"Richte EV Analytics für mindestens ein Fahrzeug ein.",
+ "Your driving history at similar temperatures":"Deine Fahrthistorie bei ähnlichen Temperaturen","Your driving history":"Deine Fahrthistorie","Consumption since the last recognised charge":"Verbrauch seit der letzten erkannten Ladung","Configured starting value (not learned yet)":"Konfigurierter Startwert (noch nicht gelernt)",
+ "The selected control opens in Home Assistant. No command is sent by this card.":"Die verknüpfte HA-Steuerung wird geöffnet. Die Karte sendet keinen Fahrzeugbefehl.",
+ "No controls configured.":"Keine Bedienelemente konfiguriert.","No location entity configured.":"Keine GPS-Entität konfiguriert.",
+ "No valid reported position.":"Keine gültige Position verfügbar.","Could not load native map.":"HA-Karte konnte nicht geladen werden.",
+ "Front defrost":"Frontscheibe","Central locking":"Verriegelung","Climate":"Klima","Driver seat heat":"Sitzheizung L","Passenger seat heat":"Sitzheizung R",
+ "Driver seat ventilation":"Sitzlüftung L","Passenger seat ventilation":"Sitzlüftung R","Front left window":"Fenster VL","Front right window":"Fenster VR",
+ "Rear left window":"Fenster HL","Rear right window":"Fenster HR","Rear left seat heat":"Sitzheizung HL","Rear right seat heat":"Sitzheizung HR",
+ "Rear defrost":"Heckscheibe","Trunk":"Kofferraum","Lights":"Licht","Hood":"Motorhaube","View only":"Nur Anzeige",
+ "Cost estimates are not billing records.":"Kostenschätzungen sind keine Abrechnungsdaten.","EVCC matched vehicle":"EVCC zugeordnetes Fahrzeug","Vehicle charging signal":"Fahrzeug-Ladesignal","Stationary SOC increase":"SOC-Anstieg im Stand","Manual correction":"Manuelle Korrektur","Previous integration reference":"Bisherige Ladereferenz"
+};
+const LABELS={idle:"Parked",waiting:"Connected · waiting",active:"Charging",pv:"Solar charging",done:"Charge complete",error:"Charging error",unknown:"Status unknown"};
+const ICONS={idle:"mdi:car",waiting:"mdi:power-plug",active:"mdi:lightning-bolt",pv:"mdi:solar-power",done:"mdi:check-circle-outline",error:"mdi:alert-circle-outline",unknown:"mdi:help-circle-outline"};
+const clamp=(v,l,h,d)=>N(v)===null?d:Math.max(l,Math.min(h,Number(v)));
+const color=(v,d)=>Array.isArray(v)&&v.length===3&&v.every(n=>Number.isInteger(n)&&n>=0&&n<=255)?"rgb("+v.join(",")+")":typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v)?v:d;
+const css=`
+:host{display:block;color:var(--primary-text-color,#202124);--accent:var(--primary-color,#63afe8);--panel:var(--secondary-background-color,rgba(127,127,127,.09));--muted:var(--secondary-text-color,#8190a1);--line:var(--divider-color,rgba(127,127,127,.25))}
+*{box-sizing:border-box}ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,22px)}
+.stack{display:grid;gap:12px;min-width:0}.section{padding:16px;display:grid;gap:10px}.section h3{margin:0;font-size:1.13rem;letter-spacing:-.025em;font-weight:690}
+.cars{display:flex;gap:7px;overflow:auto;padding:12px 14px 0}.cars:empty{display:none}.cars button{border:1px solid var(--line);border-radius:12px;white-space:nowrap;min-height:44px;background:var(--panel)}.cars button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+button,input{font:inherit;color:inherit}button{border:0;background:transparent;cursor:pointer;min-height:44px;padding:8px;min-width:0}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.viewport{overflow:hidden}.track{display:grid;grid-template-columns:100% 100%;width:100%;transition:transform .28s cubic-bezier(.22,.7,.2,1);touch-action:pan-y;user-select:none;-webkit-user-select:none}.track[data-page="1"]{transform:translateX(-100%)}.page{display:flex;min-width:0;min-height:560px;flex-direction:column;gap:11px;padding:16px 16px 12px}
+.head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-height:48px}.head h2{margin:1px 0 0;font-size:1.48rem;line-height:1.16;font-weight:730;letter-spacing:-.035em;overflow-wrap:anywhere}.meta{font-size:.72rem;color:var(--muted);font-weight:550;letter-spacing:.045em}.badge{display:flex;align-items:center;gap:5px;border:1px solid var(--line);border-radius:20px;padding:6px 8px;max-width:45%;font-size:.72rem;color:var(--stateColor,var(--muted));font-weight:650;line-height:1.15}.badge ha-icon{--mdc-icon-size:16px;flex:none}
+[data-state=idle]{--barColor:var(--rest);--stateColor:var(--muted)}[data-state=waiting]{--barColor:#56a5ea;--stateColor:#56a5ea}[data-state=active]{--barColor:var(--active);--stateColor:var(--active)}[data-state=pv]{--barColor:var(--pv);--stateColor:var(--pv)}[data-state=done]{--barColor:#46b977;--stateColor:#46b977}[data-state=error]{--barColor:#dc6168;--stateColor:#dc6168}[data-state=unknown]{--barColor:#8998a9;--stateColor:var(--muted)}
+.statusline{display:flex;justify-content:space-around;gap:5px}.statusbit{display:grid;justify-items:center;gap:3px;min-width:0;text-align:center;color:var(--muted);font-size:.72rem;line-height:1.2}.statusbit ha-icon{color:var(--accent);--mdc-icon-size:19px}.statusbit b{font-weight:550;color:var(--primary-text-color);overflow-wrap:anywhere}
+.hero{height:clamp(170px,45cqw,240px);min-height:170px;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:17px;background:radial-gradient(ellipse at 50% 70%,rgba(127,127,127,.12),transparent 70%)}.hero img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;transform:translateY(var(--image-offset)) scale(var(--image-scale));filter:drop-shadow(0 8px 7px #0002);-webkit-user-drag:none;pointer-events:none}
+.primary{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}.primary>div{min-width:0}.primary .right{text-align:right}.number{font-size:2rem;font-size:clamp(1.7rem,6.6cqw,2.4rem);font-weight:730;letter-spacing:-.045em;line-height:1.18;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.label{color:var(--muted);font-size:.76rem;line-height:1.35}.bar-title{display:flex;justify-content:space-between;align-items:center;gap:8px;color:var(--muted);font-size:.72rem}.charging-label{display:flex;align-items:center;gap:4px;color:var(--stateColor);font-weight:650}.charging-label ha-icon{--mdc-icon-size:16px}
+.battery-track{height:15px;position:relative;border-radius:40px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}.battery-fill{position:absolute;inset:0 auto 0 0;width:var(--soc,0%);border-radius:30px;background:var(--barColor);transition:width .7s ease,background .25s;overflow:hidden}.target{position:absolute;left:var(--limit,80%);top:-4px;width:2px;height:23px;background:var(--primary-text-color);border-radius:2px;box-shadow:0 0 0 1px var(--ha-card-background,var(--card-background-color));transition:left .35s}.shimmer{display:none;position:absolute;inset:0;background:linear-gradient(90deg,transparent 12%,#ffffff66 48%,transparent 84%);transform:translateX(-100%);pointer-events:none}
+.central[data-state="active"] .shimmer,.central[data-state="pv"] .shimmer{display:block;will-change:transform;animation:studio-charge var(--speed,1.7s) linear infinite}.central[data-state="active"] .battery-fill,.central[data-state="pv"] .battery-fill{box-shadow:0 0 11px color-mix(in srgb,var(--barColor) 45%,transparent)}@keyframes studio-charge{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.slot{display:grid;grid-template-columns:1fr;min-height:146px;border-top:1px solid var(--line);padding-top:10px}.slot>div{grid-area:1/1;align-content:start;display:grid;gap:8px;transition:opacity .2s}.charge-info{opacity:0;visibility:hidden;pointer-events:none}.idle-info{opacity:1;visibility:visible}.central[data-state="active"] .charge-info,.central[data-state="pv"] .charge-info{visibility:visible;opacity:1;pointer-events:auto}.central[data-state="active"] .idle-info,.central[data-state="pv"] .idle-info{visibility:hidden;opacity:0;pointer-events:none}.central[data-hide-charge="true"] .charge-info{visibility:hidden;opacity:0;pointer-events:none}.central[data-hide-charge="true"] .idle-info{visibility:visible;opacity:1;pointer-events:auto}
+.info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.charge-info .info-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.tile{background:var(--panel);border-radius:11px;font-size:.83rem;padding:9px;min-width:0;display:grid;gap:3px}.tile b{font-size:1rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.tile span{color:var(--muted);font-size:.72rem}.charge-info .tile{padding:7px 6px;min-height:50px}.charge-info .tile b{font-size:.88rem}.charge-head{display:flex;align-items:center;justify-content:space-between;gap:6px}.charge-head b{font-size:1.35rem;font-weight:720;letter-spacing:-.035em;color:var(--stateColor)}.mode{color:var(--stateColor);background:var(--panel);padding:5px 8px;border-radius:10px;font-size:.74rem;overflow-wrap:anywhere}
+.telemetry,.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:var(--muted);font-size:.72rem}.telemetry{border-top:1px solid var(--line);padding-top:8px;margin-top:auto}.foot div,.telemetry div{display:flex;align-items:center;gap:4px;min-width:0;overflow-wrap:anywhere}.foot ha-icon,.telemetry ha-icon{--mdc-icon-size:14px;flex:none}.pager{height:44px;display:flex;align-items:center;justify-content:center;gap:5px}.pager button{width:44px;min-height:44px;display:grid;place-items:center;border-radius:12px}.pager button span{width:8px;height:8px;border-radius:12px;background:var(--line);transition:width .2s,background .2s}.pager button[aria-current=true] span{width:22px;background:var(--accent)}
+.stage{flex:1;min-height:440px;display:grid;place-items:center;padding:4px 14px}.topimage{position:relative;width:min(78%,252px);aspect-ratio:1/2;transform:translateY(var(--top-offset)) scale(var(--top-scale));border-radius:24px}.topimage img{width:100%;height:100%;object-fit:contain;border-radius:24px;-webkit-user-drag:none;pointer-events:none}.top-placeholder{position:absolute;inset:0;background:var(--panel);border:2px solid var(--line);border-radius:55px;display:grid;place-items:center}.top-placeholder ha-icon{--mdc-icon-size:78px;color:var(--muted)}
+.marker{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);min-width:44px;min-height:44px;max-width:48%;border-radius:14px;background:#1a222be8;color:#f1f5fb;border:1px solid #ffffff44;box-shadow:0 2px 6px #0004;display:grid;justify-items:center;align-content:center;gap:2px;padding:4px 6px;font-size:.68rem;line-height:1.1;overflow-wrap:anywhere;text-align:center}.marker ha-icon{--mdc-icon-size:19px}.marker.on{background:#21647de8;color:#b8efff;box-shadow:0 0 0 2px #52b7dc55}.marker.heat.on{background:#8c4d2de8;color:#ffe0b9}.marker.security.on{background:#185843e8;color:#c1ffe4}.marker.unavailable{opacity:.65}.marker[disabled]{cursor:default}
+.control-foot{display:flex;align-items:center;justify-content:center;gap:5px;text-align:center;color:var(--muted);font-size:.73rem}.control-foot ha-icon{--mdc-icon-size:15px}.hint{font-size:.8rem;color:var(--muted);line-height:1.4;margin:0}
+details{border-top:1px solid var(--line);padding-top:9px}summary{cursor:pointer;font-size:.88rem;font-weight:650;line-height:1.4}details p{margin:7px 0 0}.journal{display:grid;gap:8px}.journal>div{background:var(--panel);border-radius:13px;padding:10px;display:grid;gap:5px}.price-editor{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--ha-card-background,var(--card-background-color,#fff))}.price-editor button{color:var(--accent)}
+.confirm-overlay{position:fixed;inset:0;background:#0008;z-index:10000;display:grid;place-items:center;padding:20px}.confirm-box{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);box-shadow:0 15px 50px #0005;border-radius:20px;padding:20px;width:min(100%,360px);display:grid;gap:12px}.confirm-box h3{margin:0}.confirm-actions{display:flex;justify-content:flex-end;gap:8px}.confirm-actions button{background:var(--panel);border-radius:10px}.confirm-actions .go{color:var(--accent);font-weight:700}
+.map-holder{overflow:hidden;border-radius:14px}.map-holder:empty{display:none}.map-holder>*{display:block}[hidden]{display:none!important}.info-grid:empty,.statusline:empty,.telemetry:empty,.foot:empty{display:none}ha-card{container-type:inline-size}
+@media(max-width:350px){.page{padding:12px 10px 10px}.head h2{font-size:1.35rem}.charge-info .tile{padding:6px 4px}.charge-info .tile b{font-size:.83rem}.badge{padding:5px;font-size:.68rem}}
+@media(prefers-reduced-motion:reduce){.track,.battery-fill,.target,.slot>div,.pager button span{transition:none!important}.central .shimmer{animation:none!important;display:none!important}}
+`;
+
+export function createStudioCard(d){
+ const {elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,RANGE_BASIS,ULTRA_FIELDS}=d;
+ const mk=(tag,cls,text)=>elem(tag,text,cls);
+ const text=(node,value)=>{const s=String(value??"—");if(node.textContent!==s)node.textContent=s;};
+ const flag=(node,n,v)=>node.setAttribute(n,String(v));
+ const format=(h,n,unit="",digits=1)=>n===null||n===undefined||!Number.isFinite(n)?"—":new Intl.NumberFormat(h?.locale?.language||h?.language||"en",{maximumFractionDigits:digits}).format(n)+(unit?" "+unit:"");
+ const fmtTime=(h,ms)=>{
+   if(ms===null)return "—";
+   const options={hour:"2-digit",minute:"2-digit",timeZone:h?.config?.time_zone};
+   try{return new Intl.DateTimeFormat(h?.locale?.language||h?.language||"en",options).format(ms);}
+   catch{return new Intl.DateTimeFormat("en",{hour:"2-digit",minute:"2-digit"}).format(ms);}
+ };
+ const timeDuration=seconds=>{if(seconds===null)return "—";const mins=Math.round(seconds/60);return Math.floor(mins/60)+" h "+String(mins%60).padStart(2,"0")+" m";};
+ const markerActive=(s,id)=>{
+   if(!available(s))return false;
+   if(id==="lock")return s.state==="locked"||s.attributes?.device_class==="lock"&&s.state==="off";
+   if(["on","open","opening","heat","cool","heat_cool","fan_only","auto","low","medium","high","unlocked"].includes(s.state))return true;
+   return ["number","select"].includes(String(s.entity_id??"").split(".")[0])&&N(s.state)>0;
+ };
+ return class StudioCard extends HTMLElement{
+  constructor(){
+    super();this.pageIndex=0;
+    const root=this.attachShadow({mode:"open"});this.stack=mk("div","stack");this.central=mk("ha-card","central");
+    this.cars=mk("div","cars");this.viewport=mk("div","viewport");this.track=mk("div","track");this.track.setAttribute("data-page","0");
+    this.overview=mk("section","page");this.controls=mk("section","page");
+    this.track.append(this.overview,this.controls);this.viewport.append(this.track);
+    this.pager=mk("nav","pager");this.dots=[0,1].map((i)=>{const b=action(i?"Controls":"Overview","",()=>this.go(i));b.append(mk("span"));return b;});this.pager.append(...this.dots);
+    this.central.append(this.cars,this.viewport,this.pager);this.extras=mk("div","stack");this.stack.append(this.central,this.extras);
+    this.overlay=mk("div","confirm-overlay");this.overlay.hidden=true;
+    root.append(mk("style",undefined,css),this.stack,this.overlay);
+    this.track.addEventListener("dragstart",e=>e.preventDefault());
+    this.track.addEventListener("pointerdown",e=>{
+      if(e.button!==0||e.isPrimary===false)return;
+      if(e.composedPath?.().some(n=>["BUTTON","INPUT","SELECT","SUMMARY","A"].includes(n.tagName))){this.buttonGesture={x:e.clientX,y:e.clientY,id:e.pointerId};return;}
+      this.drag={id:e.pointerId,x:e.clientX,y:e.clientY,h:false};
+      if(e.pointerType==="mouse"){e.preventDefault();this.track.setPointerCapture?.(e.pointerId);}
+    });
+    this.track.addEventListener("pointermove",e=>{
+      if(this.buttonGesture?.id===e.pointerId&&Math.hypot(e.clientX-this.buttonGesture.x,e.clientY-this.buttonGesture.y)>12)this.buttonGesture.moved=true;
+      const v=this.drag;if(!v||v.id!==e.pointerId)return;const dx=e.clientX-v.x,dy=e.clientY-v.y;
+      if(!v.h&&Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.5)v.h=true;
+      if(v.h){const w=this.track.clientWidth||1,shift=this.pageIndex?Math.max(0,Math.min(w,dx)):Math.min(0,Math.max(-w,dx));this.track.setAttribute("class","track dragging");this.track.style.transition="none";this.track.style.transform="translateX(calc("+(-this.pageIndex*100)+"% + "+shift+"px))";}
+    });
+    const finish=(e,cancel)=>{const v=this.drag;if(v&&v.id===e.pointerId){this.drag=null;const dx=e.clientX-v.x,dy=e.clientY-v.y;this.go(!cancel&&Math.abs(dx)>=45&&Math.abs(dx)>Math.abs(dy)*1.5?this.pageIndex+(dx<0?1:-1):this.pageIndex);}};
+    this.track.addEventListener("click",e=>{if(this.suppressClickUntil>Date.now()){e.preventDefault();e.stopImmediatePropagation();}},true);
+    const endButton=e=>{if(this.buttonGesture?.id===e.pointerId){if(this.buttonGesture.moved)this.suppressClickUntil=Date.now()+350;this.buttonGesture=null;}};
+    this.track.addEventListener("pointerup",e=>{endButton(e);finish(e,false);});this.track.addEventListener("pointercancel",e=>{endButton(e);finish(e,true);});this.track.addEventListener("lostpointercapture",e=>finish(e,true));
+    this.pager.addEventListener("keydown",e=>{if(e.key==="ArrowLeft"||e.key==="ArrowRight"){e.preventDefault();this.go(e.key==="ArrowLeft"?0:1);this.dots[this.pageIndex].focus?.();}});
+  }
+  t(s){return String(this._hass?.locale?.language||this._hass?.language||"en").startsWith("de")?DE[s]??s:s;}
+  static getStubConfig(){return {};}
+  static getConfigForm(){
+    const schema=[{name:"vehicle",selector:{entity:{filter:[{domain:["sensor"]}]}}},{name:"name",selector:{text:{}}},
+      {name:"image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"interior_image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},
+      {name:"image",selector:{text:{}}},{name:"interior_image",selector:{text:{}}}];
+    const numbers={image_scale:[.6,1.3,.05],image_offset:[-50,50,1],interior_scale:[.7,1.15,.05],interior_offset:[-35,35,1],animation_speed:[.7,4,.1]};
+    for(const [name,[min,max,step]] of Object.entries(numbers))schema.push({name,selector:{number:{min,max,step,mode:"slider"}}});
+    for(const name of ["normal_color","active_color","pv_color","accent_color"])schema.push({name,selector:{rgb_color:{}}});
+    for(const name of ["hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_charging_info"])schema.push({name,selector:{boolean:{}}});
+    for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
+    for(const [id,,label] of MARKERS){
+      for(const axis of ["x","y"])schema.push({name:"marker_"+id+"_"+axis,selector:{number:{min:5,max:95,step:1,mode:"slider"}}});
+      schema.push({name:"hide_marker_"+id,selector:{boolean:{}}});
+    }
+    for(let i=1;i<=3;i++){
+      schema.push({name:"extra_"+i+"_entity",selector:{entity:{filter:[{domain:["sensor","binary_sensor","switch","lock","cover","button","climate","select","number","light","input_boolean","input_number","input_select"]}]}}},
+        {name:"extra_"+i+"_control",selector:{entity:{filter:[{domain:["switch","lock","cover","button","climate","select","number","light","input_boolean","input_number","input_select"]}]}}},
+        {name:"extra_"+i+"_label",selector:{text:{}}},{name:"extra_"+i+"_icon",selector:{icon:{}}},
+        {name:"extra_"+i+"_x",selector:{number:{min:5,max:95,step:1,mode:"slider"}}},
+        {name:"extra_"+i+"_y",selector:{number:{min:5,max:95,step:1,mode:"slider"}}});
+    }
+    const labels={vehicle:"Pin one EV Analytics vehicle (optional)",name:"Vehicle display name",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior /local/ path",interior_image:"Existing top-view /local/ path",image_scale:"Exterior image scale",image_offset:"Exterior vertical offset (px)",interior_scale:"Top-view image scale",interior_offset:"Top-view vertical offset (px)",animation_speed:"Charging animation duration (seconds)",normal_color:"Normal battery color",active_color:"Active charging color",pv_color:"Solar charging color",accent_color:"Accent color",hide_analytics:"Hide integrated analytics cards",hide_temperatures:"Hide temperatures",hide_location:"Hide location",hide_odometer:"Hide odometer",hide_charging_info:"Hide expanded charging information",...ULTRA_FIELDS};
+    for(const [id,,label] of MARKERS){labels["marker_"+id+"_x"]=label+" horizontal position (%)";labels["marker_"+id+"_y"]=label+" vertical position (%)";labels["hide_marker_"+id]="Hide "+label;}
+    for(let i=1;i<=3;i++)for(const [field,label] of [["entity","status or control entity"],["control","separate control (optional)"],["label","label"],["icon","icon"],["x","horizontal position (%)"],["y","vertical position (%)"]])labels["extra_"+i+"_"+field]="Custom control "+i+" "+label;
+    return {schema,computeLabel:({name})=>labels[name]??name};
+  }
+  getCardSize(){return this.config?.hide_analytics?10:22;}
+  setConfig(config){
+    this.config=validateUltra(config);this.buildKey=null;this.update();
+  }
+  set hass(v){this._hass=v;this.update();}
+  go(page){
+    this.pageIndex=Math.max(0,Math.min(1,page));this.track.setAttribute("class","track");this.track.setAttribute("data-page",String(this.pageIndex));
+    if(this.track.style){this.track.style.transform="";this.track.style.transition="";}
+    flag(this.overview,"aria-hidden",this.pageIndex!==0);flag(this.controls,"aria-hidden",this.pageIndex!==1);
+    // Inert prevents tabbing into off-screen controls, but preserves equal-height layout.
+    this.overview.inert=this.pageIndex!==0;this.controls.inert=this.pageIndex!==1;
+    this.dots.forEach((b,i)=>{flag(b,"aria-current",i===this.pageIndex);b.setAttribute("aria-label",this.t(i?"Controls":"Overview"));});
+  }
+  moreInfo(entity){if(entity&&available(state(this._hass,entity)))this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));}
+  confirm(entity,label,secure){
+    if(!available(state(this._hass,entity)))return;
+    if(!secure){this.moreInfo(entity);return;}
+    const close=()=>{this.overlay.hidden=true;this.overlay.replaceChildren();this.confirmReturn?.focus?.();};
+    const box=mk("div","confirm-box");box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label",this.t("Confirm control"));
+    const buttons=mk("div","confirm-actions"),cancel=action(this.t("Cancel"),"",close),ok=action(this.t("Open control"),"go",()=>{close();this.moreInfo(entity);});
+    cancel.textContent=this.t("Cancel");ok.textContent=this.t("Open control");buttons.append(cancel,ok);
+    box.append(mk("h3",undefined,this.t(label)),mk("p","hint",this.t("The selected control opens in Home Assistant. No command is sent by this card.")),buttons);
+    box.addEventListener("keydown",e=>{if(e.key==="Escape"){e.preventDefault();close();}if(e.key==="Tab"){e.preventDefault();if(this.shadowRoot.activeElement===cancel)ok.focus?.();else cancel.focus?.();}});
+    this.overlay.replaceChildren(box);this.overlay.hidden=false;cancel.focus?.();
+  }
+  styles(group){
+    const c={...this.config,...group.settings};
+    this.central.setAttribute("style",[
+      "--accent:"+color(c.accent_color,"var(--primary-color,#63afe8)"),"--rest:"+color(c.normal_color,"#6ca9d8"),
+      "--active:"+color(c.active_color,"#35cb82"),"--pv:"+color(c.pv_color,"#20d6c6"),
+      "--speed:"+clamp(c.animation_speed,.7,4,1.7)+"s",
+      "--image-scale:"+clamp(c.image_scale,.6,1.3,1),"--image-offset:"+clamp(c.image_offset,-50,50,0)+"px",
+      "--top-scale:"+clamp(c.interior_scale,.7,1.15,1),"--top-offset:"+clamp(c.interior_offset,-35,35,0)+"px"].join(";"));
+    return c;
+  }
+  tile(label,value){
+    const box=mk("div","tile");box.append(mk("span",undefined,this.t(label)),mk("b",undefined,value));return box;
+  }
+  build(group,groups){
+    const c=this.styles(group),ids=group.entities;
+    this.cars.replaceChildren(...(groups.length>1?groups.map(g=>{const b=action(g.name,"",()=>{this.selected=g.id;this.buildKey=null;this.go(0);this.update();});b.textContent=g.name;flag(b,"aria-pressed",g.id===group.id);return b;}):[]));
+    const header=mk("div","head"),title=mk("div");title.append(mk("div","meta",this.t("My vehicle")),mk("h2",undefined,group.name));
+    this.badge=mk("div","badge");header.append(title,this.badge);
+    this.status=mk("div","statusline");this.hero=mk("div","hero");
+    if(c.image){const img=mk("img");img.src=c.image;img.alt=group.name;img.draggable=false;img.addEventListener("error",()=>this.hero.replaceChildren(fallbackCar()));this.hero.append(img);}else this.hero.append(fallbackCar());
+    const primary=mk("div","primary"),left=mk("div"),right=mk("div","right");
+    this.socText=mk("div","number");this.rangeText=mk("div","number");
+    left.append(mk("div","label",this.t("Battery level")),this.socText);right.append(mk("div","label",this.t("Realistic range")),this.rangeText);primary.append(left,right);
+    const barLabel=mk("div","bar-title");this.barState=mk("div","charging-label");this.limitText=mk("span");barLabel.append(this.barState,this.limitText);
+    this.bar=mk("div","battery-track");this.bar.setAttribute("role","progressbar");this.bar.setAttribute("aria-label",this.t("Battery level"));flag(this.bar,"aria-valuemin",0);flag(this.bar,"aria-valuemax",100);
+    this.fill=mk("div","battery-fill");this.fill.append(mk("div","shimmer"));this.target=mk("div","target");this.bar.append(this.fill,this.target);
+    this.idleInfo=mk("div","idle-info");this.chargeInfo=mk("div","charge-info");this.infoSlot=mk("div","slot");this.infoSlot.append(this.idleInfo,this.chargeInfo);this.central.setAttribute("data-hide-charge",String(!!c.hide_charging_info));
+    this.telemetry=mk("div","telemetry");this.foot=mk("div","foot");
+    this.overview.replaceChildren(header,this.status,this.hero,primary,barLabel,this.bar,this.infoSlot,this.telemetry,this.foot);
+    const h=mk("div","head"),title2=mk("div");title2.append(mk("div","meta",group.name),mk("h2",undefined,this.t("Vehicle controls")));h.append(title2);
+    this.stage=mk("div","stage");this.top=mk("div","topimage");
+    if(c.interior_image){const img=mk("img");img.src=c.interior_image;img.alt=group.name+" interior";img.draggable=false;img.addEventListener("error",()=>{img.hidden=true;placeholder.hidden=false;});const placeholder=mk("div","top-placeholder");placeholder.hidden=true;placeholder.append(icon("mdi:car"));this.top.append(placeholder,img);}
+    else{const ph=mk("div","top-placeholder");ph.append(icon("mdi:car"));this.top.append(ph);}
+    this.markerNodes=[];
+    for(const [id,control,label,ico,x,y,secure,type] of MARKERS){
+      if(c["hide_marker_"+id])continue;
+      const entity=c[control]??c[id],display=id==="lock"?(c[id]??entity):entity?.startsWith("button.")?(c[id]??entity):entity;
+      if(!entity)continue;
+      // Use the real mapped control's state for its active color when available;
+      // a distinct status sensor is still shown as text.
+      const button=action(this.t(label),"marker",()=>{this.confirmReturn=button;this.confirm(entity,label,secure);});
+      button.setAttribute("style","--x:"+clamp(c["marker_"+id+"_x"],5,95,x)+"%;--y:"+clamp(c["marker_"+id+"_y"],5,95,y)+"%");
+      const value=mk("span");button.append(icon(ico),value);this.top.append(button);
+      this.markerNodes.push({id,entity,display,label,type,button,value});
+    }
+    const safeEntity=v=>typeof v==="string"&&/^(sensor|binary_sensor|switch|lock|cover|button|climate|select|number|light|input_boolean|input_number|input_select)\.[a-z0-9_]+$/.test(v);
+    const custom=[...(c.markers??[])];
+    for(let i=1;i<=3;i++){
+      const prefix="extra_"+i+"_",entity=c[prefix+"entity"],control=c[prefix+"control"];
+      if(!safeEntity(entity)||control&&!safeEntity(control))continue;
+      custom.push({entity,control,label:typeof c[prefix+"label"]==="string"&&c[prefix+"label"].trim()?c[prefix+"label"]:"Custom "+i,
+        icon:typeof c[prefix+"icon"]==="string"&&/^mdi:[a-z0-9-]+$/.test(c[prefix+"icon"])?c[prefix+"icon"]:"mdi:information-outline",
+        x:clamp(c[prefix+"x"],5,95,20*i),y:clamp(c[prefix+"y"],5,95,85)});
+    }
+    for(const m of custom){
+      const button=action(m.label,"marker",()=>{this.confirmReturn=button;this.confirm(m.control??m.entity,m.label,true);});
+      button.setAttribute("style","--x:"+m.x+"%;--y:"+m.y+"%");const value=mk("span");button.append(icon(m.icon??"mdi:information-outline"),value);this.top.append(button);
+      this.markerNodes.push({id:"custom",entity:m.control??m.entity,display:m.entity,label:m.label,type:"",button,value});
+    }
+    this.stage.append(this.top);
+    const foot=mk("div","control-foot");foot.append(icon("mdi:gesture-swipe-horizontal"),mk("span",undefined,this.markerNodes.length?this.t("Tap a control to open its Home Assistant dialog"):this.t("No controls configured.")));
+    this.controls.replaceChildren(h,this.stage,foot);
+    this.go(this.pageIndex);this.modelKey=null;this.extrasKey=null;this.childCards=[];this.mapToken=null;this.mapCard=null;this.mapKey=null;
+    this.extras.replaceChildren();
+    if(!c.hide_analytics){
+      for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,cost:ids.trip_cost,duration:ids.trip_duration,trip_history:ids.trip_history}],
+          ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]){
+        const child=document.createElement(tag);child.setConfig(cfg);this.childCards.push(child);this.extras.append(child);
+      }
+      this.rangePanel=mk("ha-card","section");this.chargePanel=mk("ha-card","section");this.extras.append(this.rangePanel,this.chargePanel);
+      if(!c.hide_location&&c.location){this.locationPanel=mk("ha-card","section");this.extras.append(this.locationPanel);}else this.locationPanel=null;
+    }else this.rangePanel=this.chargePanel=this.locationPanel=null;
+  }
+  update(){
+    if(!this.config)return;
+    const hass=this._hass,groups=ultraVehicles(hass,this.config),group=groups.find(g=>g.id===this.selected)??groups[0];
+    if(!group){this.buildKey=null;this.mapToken=null;this.cars.replaceChildren();this.controls.replaceChildren();this.extras.replaceChildren();this.overview.replaceChildren(mk("p","hint",this.t("Set up EV Analytics for at least one vehicle.")));return;}
+    this.selected=group.id;
+    const c={...this.config,...group.settings},ids=group.entities;
+    const lang=hass?.locale?.language||hass?.language||"en";
+    const key=JSON.stringify([group.id,group.name,group.settings,group.evcc,ids,groups.map(g=>[g.id,g.name]),lang]);
+    if(key!==this.buildKey){this.buildKey=key;this.build(group,groups);}
+    const soc=percent(state(hass,ids.soc)),charge=resolveChargeDisplay(hass,group,soc);
+    const attrs=hass?.states?.[ids.range]?.attributes??{};
+    const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
+    const stateModel=JSON.stringify([soc,charge,values,attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
+    if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge);
+      for(const m of this.markerNodes){const a=state(hass,m.entity),b=state(hass,m.display),on=markerActive(m.id==="lock"&&available(b)?b:available(a)?a:b,m.id);
+        m.button.setAttribute("class","marker "+m.type+(on?" on":"")+(!available(a)?" unavailable":""));m.button.disabled=!available(a);
+        m.button.title=this.t(m.label)+": "+(values[m.display]??"—");text(m.value,values[m.display]??"—");
+      }
+    }
+    for(const child of this.childCards)child.hass=hass;
+    this.updateAnalytics(group,c,ids,values,attrs);
+  }
+  updateOverview(group,c,ids,v,attrs,soc,charge){
+    const h=this._hass,label=this.t(charge.ready&&["idle","unknown"].includes(charge.kind)?"Ready to drive":LABELS[charge.kind]);
+    this.central.setAttribute("data-state",charge.kind);this.badge.replaceChildren(icon(ICONS[charge.kind]),mk("span",undefined,label));
+    this.status.replaceChildren(...[["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["windows","Windows","mdi:car-door-lock"],["plug","Cable","mdi:power-plug"]].filter(([field])=>!!c[field]||field==="plug"&&group.evcc?.connected).map(([field,name,ico])=>{const bit=mk("div","statusbit");const value=field==="plug"&&!c[field]?(charge.connected===true?this.t("Connected"):charge.connected===false?this.t("Disconnected"):"—"):v[c[field]]??"—";bit.append(icon(ico),mk("span",undefined,this.t(name)),mk("b",undefined,value));return bit;}));
+    text(this.socText,soc===null?"—":format(h,soc,"%",0));text(this.rangeText,v[ids.range]??"—");
+    this.bar.setAttribute("style","--soc:"+(soc??0)+"%;--limit:"+(charge.fields.target??0)+"%");
+    if(soc===null)this.bar.removeAttribute("aria-valuenow");else flag(this.bar,"aria-valuenow",soc);
+    this.target.hidden=charge.fields.target===null;text(this.limitText,charge.fields.target===null?"":this.t("Target")+" "+format(h,charge.fields.target,"%",0));
+    this.barState.replaceChildren(icon(ICONS[charge.kind]),mk("span",undefined,label));
+    const idleGrid=mk("div","info-grid");for(const [name,id] of [["Since last charge",ids.since_charge],["Last trip",ids.trip_distance],["Predicted use",ids.expected_consumption]])if(id)idleGrid.append(this.tile(name,v[id]??"—"));
+    if(N(attrs.full_range)!==null)idleGrid.append(this.tile("Range at 100%",format(h,N(attrs.full_range),"km",0)));
+    this.idleInfo.replaceChildren(idleGrid,mk("p","hint",label));
+    const f=charge.fields,configured=charge.configured,chargeHead=mk("div","charge-head");
+    chargeHead.append(mk("b",undefined,configured.power?format(h,f.power,"kW",1):label),mk("div","mode",f.mode===null?label:modeText(f.mode,String(h?.language??"en"))));
+    const grid=mk("div","info-grid");const rows=[
+      ["energy","Energy added",format(h,f.energy,"kWh",2)],["remaining","Remaining",timeDuration(f.remaining)],["eta","Finish",(charge.etaDerived&&f.eta!==null?"≈ ":"")+fmtTime(h,f.eta)],
+      ["target","Target",format(h,f.target,"%",0)],["cost","Cost so far",format(h,f.cost,charge.currency,2)],["pv","PV share",format(h,f.pv,"%",0)]];
+    for(const [key,name,value] of rows)if(configured[key])grid.append(this.tile(name,value));
+    this.chargeInfo.replaceChildren(chargeHead,grid);
+    this.telemetry.replaceChildren(...[["Odometer",ids.odometer,"mdi:car",!c.hide_odometer],["Cabin",c.cabin_temperature,"mdi:thermometer",!c.hide_temperatures],["Outside",c.outdoor_temperature,"mdi:thermometer",!c.hide_temperatures]].filter(([,id,,show])=>id&&show).map(([name,id,ico])=>{const a=mk("div");a.append(icon(ico),mk("span",undefined,this.t(name)+": "+(v[id]??"—")));return a;}));
+    this.foot.replaceChildren();if(attrs.soc_updated){const a=mk("div");a.append(icon("mdi:clock-outline"),mk("span",undefined,this.t("Battery updated")+" "+(dateText(attrs.soc_updated,h?.locale?.language||h?.language,h?.config?.time_zone)??"—")));this.foot.append(a);}
+    if(c.location&&!c.hide_location){const a=mk("div");a.append(icon("mdi:map-marker"),mk("span",undefined,this.t("Location")+": "+(v[c.location]??"—")));this.foot.append(a);}
+  }
+  updateAnalytics(group,c,ids,v,attrs){
+    if(!this.rangePanel)return;
+    const h=this._hass,charges=h?.states?.[ids.charge_history]?.attributes?.charges;
+    const k=JSON.stringify([v,attrs.range_basis,attrs.full_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c,attrs.charge_reference_source,charges]);
+    if(k!==this.extrasKey){
+      this.extrasKey=k;
+      const oldRange=this.rangeDetails?.open,oldCharge=this.chargeDetails?.open;
+      const rangeGrid=mk("div","info-grid");rangeGrid.append(this.tile("Range at 100%",format(h,N(attrs.full_range),"km",0)));if(ids.expected_consumption)rangeGrid.append(this.tile("Predicted use",v[ids.expected_consumption]??"—"));
+      this.rangeDetails=mk("details");this.rangeDetails.open=!!oldRange;this.rangeDetails.append(mk("summary",undefined,this.t("Why this range?")),mk("p","hint",this.t(RANGE_BASIS[attrs.range_basis]??"—")));
+      if(N(attrs.learned_ranges)!==null)this.rangeDetails.append(mk("p","hint","Learning samples: "+attrs.learned_ranges));
+      if(N(attrs.outside_temperature_c)!==null)this.rangeDetails.append(mk("p","hint",this.t("Outside")+": "+format(h,N(attrs.outside_temperature_c),"°C",1)));
+      if(attrs.charge_reference_source)this.rangeDetails.append(mk("p","hint","Charge reference: "+this.t(chargeSource(attrs.charge_reference_source))));
+      this.rangePanel.replaceChildren(mk("h3",undefined,this.t("Range forecast")),rangeGrid,this.rangeDetails);
+      const cg=mk("div","info-grid");for(const [label,id] of [["Battery gain",ids.last_charge_stored],["Observed grid energy",ids.last_charge_grid],["Estimated cost",ids.last_charge_cost],["EVCC reported cost",ids.last_charge_evcc_reported_cost]])if(id)cg.append(this.tile(label,v[id]??"—"));
+      this.chargeDetails=mk("details");this.chargeDetails.open=!!oldCharge;this.chargeDetails.append(mk("summary",undefined,this.t("Charging history")));
+      const journal=mk("div","journal");const list=Array.isArray(charges)?charges.slice(-12).reverse():[];
+      for(const r of list){
+        const line=mk("div"),stamp=dateText(r.end,h?.locale?.language||h?.language,h?.config?.time_zone)??"";
+        line.append(mk("b",undefined,this.t(chargeSource(r.source))+" · "+stamp),mk("span","label",format(h,N(r.start_soc),"%",1)+" → "+format(h,N(r.end_soc),"%",1)),
+          mk("span","label",this.t("Battery gain")+": "+format(h,N(r.stored_kwh),"kWh",2)+" · "+this.t("Observed grid energy")+": "+format(h,N(r.observed_grid_kwh),"kWh",2)),
+          mk("span","label",this.t("Estimated grid energy")+": "+format(h,N(r.estimated_grid_kwh),"kWh",2)+" · "+this.t("Estimated cost")+": "+format(h,N(r.estimated_cost),r.currency??"",2)));
+        if(N(r.evcc_reported_cost)!==null)line.append(mk("span","label",this.t("EVCC reported cost")+": "+format(h,N(r.evcc_reported_cost),r.currency??"",2)));
+        if(r.source!=="evcc"&&N(r.estimated_grid_kwh)!==null){const editor=priceEditor(this,h,group.id,"charge",r.record_id,r.price_per_kwh,r.currency);if(editor)line.append(editor);}
+        journal.append(line);
+      }
+      if(!list.length)journal.append(mk("p","hint",this.t("No charging event recorded yet.")));
+      this.chargeDetails.append(journal,mk("p","hint",this.t("Cost estimates are not billing records.")));
+      this.chargePanel.replaceChildren(mk("h3",undefined,this.t("Charging analytics")),cg,this.chargeDetails);
+    }
+    if(this.locationPanel){
+      const available=locationAvailable(h,c.location),mapKey=JSON.stringify([group.id,c.location,available]);
+      if(this.mapKey!==mapKey){
+        this.mapKey=mapKey;this.mapToken={};this.mapCard=null;this.mapHolder=mk("div","map-holder");this.mapHint=mk("p","hint",available?"":this.t("No valid reported position."));
+        this.locationPanel.replaceChildren(mk("h3",undefined,this.t("Location")),this.mapHolder,this.mapHint);
+        if(available)this.mountMap(this.mapToken,c.location);
+      }
+      if(this.mapCard)this.mapCard.hass=h;
+    }
+  }
+  async mountMap(token,entity){
+    try{if(typeof window.loadCardHelpers!=="function")throw Error("Map helper unavailable");
+      const helper=await window.loadCardHelpers();if(token!==this.mapToken)return;
+      const map=helper.createCardElement(locationMapConfig(entity));map.hass=this._hass;this.mapCard=map;this.mapHolder.replaceChildren(map);this.mapHint.textContent="";
+    }catch{if(token===this.mapToken)this.mapHint.textContent=this.t("Could not load native map.");}
+  }
+ };
+}

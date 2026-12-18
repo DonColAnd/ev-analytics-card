@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 class Element {
-  constructor() { this.children = []; this.attributes = {}; this.textContent = ""; this.listeners = {}; }
+  constructor() { this.children = []; this.attributes = {}; this.textContent = ""; this.listeners = {}; this.style={}; }
   attachShadow() { return this.shadowRoot = new Element(); }
   addEventListener(name, callback) { this.listeners[name] = callback; }
   setAttribute(name, value) { this.attributes[name] = value; }
@@ -58,8 +58,8 @@ test("configuration rejects invalid domains, units are left to data, and chart u
 });
 test("all cards register once and can be created through the HA card interface", () => {
   registerCards();
-  assert.equal(window.customCards.length,4);
-  assert.equal(registry.size,4);
+  assert.equal(window.customCards.length,5);
+  assert.equal(registry.size,5);
   for (const C of registry.values()) {
     assert.ok(C.getConfigForm().schema.length > 1);
     const card = new C();
@@ -254,4 +254,102 @@ test("Leaving Location before native map helpers resolve does not mount a stale 
   const card=new(registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=source;card.go(4);card.go(0);
   resolve({createCardElement(){throw Error("Stale map must not be created");}});
   await tick();assert.equal(card.mapCard,null);assert.match(text(card.panel),/80 %/);
+});
+
+test("Vehicle Ultra shows separate observed grid and estimated charging cost for the selected vehicle",()=>{
+  const mk=(key,s,unit,attrs={})=>({state:String(s),attributes:{unit_of_measurement:unit,ev_analytics_key:key,ev_analytics_vehicle:"a",...attrs}});
+  const source={...hass,states:{"sensor.a":mk("soc",80,"%"),"sensor.r":mk("range",230,"km"),
+    "sensor.charge_history":mk("charge_history",1,"",{charges:[{end:1797500000,source:"soc_inferred",start_soc:70,end_soc:80,stored_kwh:7.48,observed_grid_kwh:null,estimated_grid_kwh:8.31,estimated_cost:4.57,currency:"EUR"}]}),
+    "sensor.chcost":mk("last_charge_cost",4.57,"EUR")}};
+  const card=new (registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=source;card.go(3);
+  assert.match(text(card.panel),/Stationary SOC increase/);
+  assert.match(text(card.panel),/4.57 EUR/);
+  assert.match(text(card.panel),/Observed grid: —/);
+  assert.match(text(card.panel),/not necessarily public/);
+});
+
+test("Charge and trip price editors save the exact selected vehicle and record",async()=>{
+  const mk=(key,s,unit,attrs={})=>({state:String(s),attributes:{unit_of_measurement:unit,ev_analytics_key:key,ev_analytics_vehicle:"vehicle-a",...attrs}});
+  const calls=[];
+  const h={...hass,config:{currency:"EUR"},callService:async(...args)=>calls.push(args),states:{
+    "sensor.a":mk("soc",80,"%"),"sensor.r":mk("range",200,"km"),
+    "sensor.ch":mk("charge_history",1,"",{charges:[{record_id:1797500000000,start:1797500000,end:1797500010,source:"soc_inferred",start_soc:70,end_soc:80,stored_kwh:7.48,estimated_grid_kwh:8.31,currency:"EUR"}]}),
+    "sensor.trip":mk("trip_history",1,"",{trips:[{record_id:1797500020000,end:1797500020,km:20,kwh:4,currency:"EUR"}]})}};
+  const find=(node,cls)=>node.className===cls?node:(node.children??[]).map(c=>find(c,cls)).find(Boolean);
+  const card=new (registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=h;card.go(3);
+  const editor=find(card.panel,"price-editor");assert.ok(editor);
+  editor.children[1].value="0.59";await editor.children[2].listeners.click();
+  assert.deepEqual(calls[0],["ev_analytics","set_record_price",{entry_id:"vehicle-a",record_type:"charge",record_id:1797500000000,price_per_kwh:.59}]);
+  card.go(2);const tripEditor=find(card.childrenCards[0].shadowRoot,"price-editor");assert.ok(tripEditor);
+  tripEditor.children[1].value="0.49";await tripEditor.children[2].listeners.click();
+  assert.deepEqual(calls[1],["ev_analytics","set_record_price",{entry_id:"vehicle-a",record_type:"trip",record_id:1797500020000,price_per_kwh:.49}]);
+});
+
+test("Studio animation is driven by actual active charge, never cable or selected other EV",async()=>{
+  const {resolveChargeDisplay}=await import("../custom_components/ev_analytics/studio-card.js");
+  const base={config:{currency:"EUR"},states:{"binary_sensor.vehicle":state("off"),"binary_sensor.plug":state("on"),
+   "binary_sensor.evcc":state("on"),"binary_sensor.evcc_plug":state("on"),"select.car":state("other"),
+   "sensor.wall_power":state("7400","W"),"sensor.wall_mode":state("pv"),"sensor.wall_cost":state("2.50","EUR"),
+   "sensor.target":state("80","%"),"binary_sensor.fault":state("off"),"sensor.wall_pv":state("100","%")}};
+  const group={settings:{charging:"binary_sensor.vehicle",plug:"binary_sensor.plug",charge_target:"sensor.target",charge_error:"binary_sensor.fault"},
+    evcc:{vehicle:"select.car",value:"mine",charging:"binary_sensor.evcc",connected:"binary_sensor.evcc_plug",power:"sensor.wall_power",cost:"sensor.wall_cost",mode:"sensor.wall_mode",pv:"sensor.wall_pv"}};
+  assert.equal(resolveChargeDisplay(base,group,62).kind,"waiting");
+  assert.equal(resolveChargeDisplay(base,group,62).fields.power,null);
+  base.states["select.car"]=state("mine");
+  let model=resolveChargeDisplay(base,group,62);
+  assert.equal(model.kind,"pv");assert.equal(model.fields.power,7.4);assert.equal(model.fields.cost,2.5);
+  base.states["sensor.wall_mode"]=state("minpv");
+  assert.equal(resolveChargeDisplay(base,group,62).kind,"active");
+  base.states["binary_sensor.fault"]=state("on");
+  assert.equal(resolveChargeDisplay(base,group,62).kind,"error");
+  assert.equal(resolveChargeDisplay(base,group,62).active,false);
+  base.states["binary_sensor.fault"]=state("off");
+  base.states["binary_sensor.evcc"]=state("off");
+  assert.equal(resolveChargeDisplay(base,group,80).kind,"done");
+  base.states["binary_sensor.evcc_plug"]=state("off");
+  base.states["binary_sensor.vehicle"]=state("on");
+  model=resolveChargeDisplay(base,group,62);
+  assert.equal(model.kind,"active");assert.equal(model.fields.power,null);assert.equal(model.fields.mode,null);
+  base.states["binary_sensor.vehicle"]=state("off");base.states["binary_sensor.plug"]=state("off");
+  assert.equal(resolveChargeDisplay(base,group,62).kind,"idle");
+});
+test("Studio respects unit conversions, actual end time and unavailable readings",async()=>{
+ const {resolveChargeDisplay}=await import("../custom_components/ev_analytics/studio-card.js");
+ const group={settings:{charging:"binary_sensor.charge",charge_power:"sensor.power",charge_energy:"sensor.energy",
+   charge_time:"sensor.duration",charge_target:"sensor.target",charge_cost:"sensor.cost"}};
+ const h={config:{currency:"EUR"},states:{"binary_sensor.charge":state("on"),"sensor.power":state("7000","W"),
+   "sensor.energy":state("14800","Wh"),"sensor.duration":{...state("109","min"),last_updated:"2026-12-17T18:25:00Z"},
+   "sensor.target":state("80","%"),"sensor.cost":state("unknown","EUR")}};
+ const m=resolveChargeDisplay(h,group,62);
+ assert.equal(m.kind,"active");assert.equal(m.fields.power,7);assert.equal(m.fields.energy,14.8);
+ assert.equal(m.fields.remaining,6540);assert.equal(m.fields.eta,Date.parse("2026-12-17T20:14:00Z"));assert.equal(m.fields.cost,null);
+});
+test("Studio renders two pages, preserves selectors on SOC update, and confirms safety controls",()=>{
+ const mk=(key,s,unit,attrs={})=>({state:String(s),attributes:{unit_of_measurement:unit,ev_analytics_key:key,ev_analytics_vehicle:"studio-a",...attrs}});
+ const h={...hass,states:{"sensor.a":mk("soc",62,"%",{ev_analytics_name:"BYD",ev_analytics_sources:{charging:"binary_sensor.charge",plug:"binary_sensor.plug",lock:"lock.byd",charge_target:"sensor.target",charge_power:"sensor.power"}}),
+   "sensor.r":mk("range",170,"km"),"sensor.target":state("80","%"),"sensor.power":state("7.4","kW"),
+   "binary_sensor.charge":state("off"),"binary_sensor.plug":state("on"),"lock.byd":state("locked")}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({hide_analytics:true});card.hass=h;
+ assert.equal(card.central.attributes["data-state"],"waiting");
+ assert.equal(card.track.children.length,2);
+ const fill=card.fill,old=card.overview.children.length;
+ card.hass={...h,states:{...h.states,"sensor.a":{...h.states["sensor.a"],state:"64"},"binary_sensor.charge":state("on")}};
+ assert.equal(card.central.attributes["data-state"],"active");assert.equal(card.fill,fill);assert.equal(card.overview.children.length,old);
+ assert.equal(card.bar.attributes["aria-valuenow"],"64");
+ card.track.listeners.pointerdown({button:0,pointerId:1,clientX:200,clientY:100});
+ card.track.listeners.pointerup({pointerId:1,clientX:90,clientY:101});
+ assert.equal(card.pageIndex,1);
+ let event;card.dispatchEvent=e=>event=e;const marker=card.markerNodes.find(m=>m.id==="lock");marker.button.listeners.click();
+ assert.equal(card.overlay.hidden,false);assert.equal(event,undefined);
+ const box=card.overlay.children[0],actions=box.children[2];actions.children[0].listeners.click();assert.equal(event,undefined);
+ marker.button.listeners.click();card.overlay.children[0].children[2].children[1].listeners.click();
+ assert.equal(event.detail.entityId,"lock.byd");assert.equal(event.type,"hass-more-info");
+ assert.equal(card.pageIndex,1);
+});
+test("Studio never sends a direct vehicle service and maps only this vehicle's selected controls",()=>{
+ const mk=(key,group,name,source)=>({state:"62",attributes:{ev_analytics_key:key,ev_analytics_vehicle:group,ev_analytics_name:name,ev_analytics_sources:{climate_control:source},unit_of_measurement:"%"}});
+ const h={...hass,callService:()=>{throw Error("No service call expected");},states:{"sensor.a":mk("soc","a","BYD","climate.a"),"sensor.b":mk("soc","b","Ford","climate.b"),"climate.a":state("off"),"climate.b":state("heat")}};
+ const card=new(registry.get("ev-vehicle-studio"))();card.setConfig({hide_analytics:true});card.hass=h;let event;card.dispatchEvent=e=>event=e;
+ card.markerNodes.find(m=>m.id==="climate_control").button.listeners.click();assert.equal(event.detail.entityId,"climate.a");
+ card.cars.children[1].listeners.click();card.markerNodes.find(m=>m.id==="climate_control").button.listeners.click();assert.equal(event.detail.entityId,"climate.b");
 });

@@ -15,6 +15,7 @@ import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SIGNALS, SOC, OUTDOOR_TEMP, RANGE_LEARNING,
+    EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY,
 )
 from .tracker import Tracker, valid
 from .range_learning import RangeLearner, outside_celsius
@@ -66,10 +67,41 @@ class Runtime:
         factor = {None: 1.0, "km": 1.0, "m": .001, "mi": 1.609344}.get(unit)
         return n * factor if factor is not None else None
 
+    def grid_total(self):
+        state = self.state(EVCC_GRID_TOTAL)
+        if state is None:
+            return None
+        try:
+            value = float(state.state)
+        except (ValueError, TypeError):
+            return None
+        factor = {"Wh": .001, "kWh": 1.0, "MWh": 1000.0}.get(state.attributes.get("unit_of_measurement"))
+        if factor is None or not valid(value):
+            return None
+        return value * factor
+
+    def evcc_money(self, name, rate=False):
+        state = self.state(name)
+        if state is None:
+            return None, None
+        currency = self.hass.config.currency
+        symbol = {"EUR":"€","USD":"$","GBP":"£"}.get(currency)
+        units = {currency} | ({symbol} if symbol else set())
+        if rate:
+            units = {f"{unit}/kWh" for unit in units}
+        if state.attributes.get("unit_of_measurement") not in units:
+            return None,None
+        try:
+            value = float(state.state)
+        except (ValueError,TypeError):
+            return None,None
+        return (value,state.last_updated.timestamp()) if valid(value,-1000000,1000000) else (None,None)
+
     def snapshot(self):
         return {"source_odometer": self.data[ODOMETER], "source_soc": self.data[SOC],
                 "source_ignition": self.data[IGNITION], "data": asdict(self.tracker),
-                "temperature_source": self.data.get(OUTDOOR_TEMP), "learning": asdict(self.learner)}
+                "temperature_source": self.data.get(OUTDOOR_TEMP), "learning": asdict(self.learner),
+                "grid_source": self.data.get(EVCC_GRID_TOTAL), "cost_source": self.data.get(EVCC_SESSION_COST), "rate_source": self.data.get(EVCC_SESSION_RATE), "wall_identity": [self.data.get(EVCC_VEHICLE), self.data.get(EVCC_VALUE)]}
 
     @callback
     def refresh(self, _event=None):
@@ -83,12 +115,18 @@ class Runtime:
         temperature = outside_celsius(temp_state.state, temp_state.attributes.get("unit_of_measurement")) if temp_state else None
         charging = self.switch(CHARGING)
         wall_charging = self.switch(EVCC_CHARGING)
+        session_cost,cost_at = self.evcc_money(EVCC_SESSION_COST)
+        session_rate,rate_at = self.evcc_money(EVCC_SESSION_RATE,rate=True)
         values = self.tracker.observe(
             now=now, km=km, soc=soc, ignition=self.switch(IGNITION),
             phone=self.switch(PHONE) is True or (self.poller is not None and self.poller.phone() is True),
             charging=charging,
             wall_charging=wall_charging, wall_connected=self.switch(EVCC_CONNECTED),
             plug=self.switch(PLUG), wall_for_vehicle=wall_for_vehicle,
+            grid_total=self.grid_total(), home_price=self.data.get(HOME_PRICE),
+            other_price=self.data.get(OTHER_PRICE), driving_price=self.data.get(DRIVING_PRICE),
+            efficiency=self.data.get(CHARGE_EFFICIENCY,90)/100,
+            currency=self.hass.config.currency, session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
         )
         self.learner.observe(before, self.tracker, now, km, soc, temperature,
                              charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
@@ -102,7 +140,7 @@ class Runtime:
                       odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
                       soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
                       soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
-                      full_range=full_range, uses_fallback=estimate is None and reference is None,
+                      full_range=full_range, expected_consumption=round(100*self.tracker.capacity_kwh/full_range,2), uses_fallback=estimate is None and reference is None,
                       range_basis=basis or ("since_charge" if reference else "starting_value"),
                       last_charge_full_range=reference, learned_ranges=len(self.learner.samples),
                       comparable_temperature_samples=matching, outside_temperature_c=temperature,
@@ -120,9 +158,10 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     """Register one frontend module and the manual charge action."""
     hass.data[DOMAIN] = {}
     await hass.http.async_register_static_paths([
-        StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False)
+        StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False),
+        StaticPathConfig("/ev_analytics/studio-card.js", str(Path(__file__).parent / "studio-card.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.6.0")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.0")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -141,7 +180,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             raise HomeAssistantError("The charge odometer can't exceed the current odometer.")
         latest_soc = runtime.number(SOC)
         runtime.tracker.last_soc = latest_soc if latest_soc is not None else soc
-        runtime.tracker.mark_charge(km, soc)
+        runtime.tracker.mark_charge(km, soc, dt_util.utcnow().timestamp())
         runtime.refresh()
         await runtime.store.async_save(runtime.snapshot())
 
@@ -149,6 +188,38 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         vol.Optional("entry_id"): str,
         vol.Required("odometer_km"): vol.All(vol.Coerce(float), vol.Range(min=0)),
         vol.Required("battery_percent"): vol.All(vol.Coerce(float), vol.Range(min=0, max=100)),
+    }))
+    async def set_record_price(call):
+        runtime = hass.data[DOMAIN].get(call.data["entry_id"])
+        if runtime is None:
+            raise HomeAssistantError("Select an EV Analytics vehicle.")
+        price, record_id = call.data["price_per_kwh"], call.data["record_id"]
+        if not valid(record_id,1) or int(record_id)!=record_id:
+            raise HomeAssistantError("Select an exact saved record timestamp.")
+        record_id=int(record_id)
+        if not valid(price,0,10):
+            raise HomeAssistantError("Enter a non-negative electricity price up to 10 per kWh.")
+        currency = hass.config.currency
+        try:
+            if call.data["record_type"] == "charge":
+                runtime.tracker.set_charge_price(record_id,price,currency)
+            else:
+                record = runtime.learner.set_trip_price(record_id,price,
+                    runtime.data.get(CHARGE_EFFICIENCY,90)/100,currency)
+                if runtime.tracker.last_trip_id == record_id:
+                    runtime.tracker.last_trip_cost = record["cost"]
+                    runtime.tracker.last_trip_price = price
+                    runtime.tracker.last_trip_currency = record["currency"]
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        runtime.refresh()
+        await runtime.store.async_save(runtime.snapshot())
+
+    hass.services.async_register(DOMAIN,"set_record_price",set_record_price,schema=vol.Schema({
+        vol.Required("entry_id"):str,
+        vol.Required("record_type"):vol.In(("charge","trip")),
+        vol.Required("record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
+        vol.Required("price_per_kwh"):vol.All(vol.Coerce(float),vol.Range(min=0,max=10)),
     }))
     return True
 
@@ -161,6 +232,12 @@ async def async_setup_entry(hass, entry):
     ):
         saved = {}
     tracker = Tracker.from_store(saved.get("data"), entry.data[FALLBACK], entry.data[CAPACITY])
+    # Never span a meter or EVCC identity change in one accounting window.
+    if tracker.charge_session and (saved.get("grid_source") != entry.data.get(EVCC_GRID_TOTAL)
+            or saved.get("cost_source") != entry.data.get(EVCC_SESSION_COST)
+            or saved.get("rate_source") != entry.data.get(EVCC_SESSION_RATE)
+            or saved.get("wall_identity") != [entry.data.get(EVCC_VEHICLE), entry.data.get(EVCC_VALUE)]):
+        tracker._finish_charge()
     learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
     runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner)
     runtime.refresh()

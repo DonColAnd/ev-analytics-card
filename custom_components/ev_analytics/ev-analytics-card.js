@@ -1,3 +1,4 @@
+import { createStudioCard } from "./studio-card.js?v=0.8.0";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -5,7 +6,7 @@ const DEFINITIONS = {
   },
   trip: {
     tag: "ev-trip-analytics", title: "Trip Analytics", description: "Distance, energy, efficiency, and estimated energy cost",
-    fields: { distance: "Distance", energy: "Energy used", consumption: "Consumption", duration: "Duration", trip_history: "Trip log sensor (optional)" },
+    fields: { distance: "Distance", energy: "Energy used", consumption: "Consumption", duration: "Duration", cost: "Estimated trip replacement cost", trip_history: "Trip log sensor (optional)" },
   },
   energy: {
     tag: "ev-energy-statistics", title: "Energy Statistics", description: "Driving energy by day, week, or month",
@@ -17,7 +18,7 @@ const energyFactors = { Wh: 0.001, kWh: 1, MWh: 1000 };
 const distanceFactors = { m: 0.001, km: 1, mi: 1.609344 };
 const AUTO = {
   vehicle: { soc: "soc", range: "range", odometer: "odometer" },
-  trip: { distance: "trip_distance", energy: "trip_energy", duration: "trip_duration", trip_history: "trip_history" },
+  trip: { distance: "trip_distance", energy: "trip_energy", consumption: "trip_consumption", duration: "trip_duration", cost: "trip_cost", trip_history: "trip_history" },
   energy: { driving_energy_total: "driving_energy", trip_history: "trip_history" },
 };
 export function autoEntities(hass, kind) {
@@ -126,10 +127,11 @@ export function readTripHistory(hass, entity) {
     const minutes = numberOf(trip?.min), kwh = numberOf(trip?.kwh), temp = numberOf(trip?.temp_c);
     if (end === null || end <= 0 || !Number.isFinite(new Date(end * 1000).getTime()) || km === null || km <= 0) return null;
     return {
-      end, km,
+      end, km, recordId: numberOf(trip.record_id),
       min: minutes !== null && minutes >= 0 ? minutes : null,
       kwh: kwh !== null && kwh > 0 ? kwh : null,
       temp: temp !== null && temp >= -60 && temp <= 65 ? temp : null,
+      cost: numberOf(trip?.cost), price: numberOf(trip?.price_per_kwh), priceSource: trip?.price_source, currency: typeof trip?.currency==="string" ? trip.currency : null,
     };
   }).filter(Boolean).sort((a,b) => b.end - a.end);
 }
@@ -159,11 +161,11 @@ function dateText(value, lang, timeZone) {
 const css = [
   ":host{display:block;color:var(--primary-text-color,#202124)}",
   "ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff))}",
-  ".body{padding:18px;display:grid;gap:14px}",
+  ".body{padding:16px;display:grid;gap:12px}",
   ".eyebrow{font-size:.72rem;letter-spacing:.13em;text-transform:uppercase;color:var(--secondary-text-color,#5f6368)}",
   "h2{font-size:1.35rem;margin:4px 0 0;line-height:1.2;font-weight:650}",
   ".metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:10px}",
-  ".metric{border:1px solid var(--divider-color,#d7d9de);border-radius:12px;padding:12px;min-width:0}",
+  ".metric{background:var(--secondary-background-color,rgba(127,127,127,.07));border-radius:12px;padding:10px;min-width:0}",
   ".label,.hint{color:var(--secondary-text-color,#5f6368);font-size:.85rem;line-height:1.4}",
   ".value{font-size:1.25rem;font-weight:650;line-height:1.45;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}",
   "img{display:block;width:100%;height:auto;max-height:180px;object-fit:contain}",
@@ -175,11 +177,37 @@ const css = [
   "details p{margin:8px 0 0}",
   "dl{display:grid;grid-template-columns: minmax(0,1.3fr) minmax(0,1fr);gap:7px 12px;margin:0;font-size:.88rem}",
   "dt{color:var(--secondary-text-color,#5f6368)}dd{margin:0;overflow-wrap:anywhere}",
+  ".price-editor{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;margin-top:8px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{font:inherit;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#999);border-radius:8px;padding:8px;min-width:0}.price-editor button{cursor:pointer;color:var(--primary-color,#007b75)}",
   ".table-wrap{overflow:auto;max-width:100%}table{border-collapse:collapse;width:100%;font-size:.84rem;text-align:start}",
   "th,td{text-align:start;border-bottom:1px solid var(--divider-color,#d7d9de);padding:6px;vertical-align:top}",
   "th{font-weight:600}",
 
 ].join("\n");
+
+
+function priceEditor(owner,hass,entryId,recordType,recordId,existing,currency){
+  if(typeof hass?.callService!=="function"||typeof entryId!=="string"||!entryId||!Number.isInteger(recordId)||recordId<=0)return null;
+  owner.priceDrafts??=new Map();
+  const key=JSON.stringify([entryId,recordType,recordId]);
+  const box=elem("div",undefined,"price-editor"), input=elem("input"), button=elem("button","Save price"), feedback=elem("span",undefined,"hint");
+  input.type="number";input.min="0";input.max="10";input.step="0.001";input.inputMode="decimal";
+  input.setAttribute("aria-label","Electricity price per grid kWh");input.placeholder="Price / kWh";
+  const draft=owner.priceDrafts.get(key);
+  input.value=draft??(numberOf(existing)===null?"":String(existing));
+  input.addEventListener("input",()=>owner.priceDrafts.set(key,input.value));
+  button.type="button";button.addEventListener("click",async()=>{
+    const price=numberOf(input.value);
+    if(price===null||price<0||price>10){feedback.textContent="Enter a price from 0 to 10.";return;}
+    button.disabled=true;feedback.textContent="Saving…";
+    try{
+      await (owner._hass??hass).callService("ev_analytics","set_record_price",{entry_id:entryId,record_type:recordType,record_id:recordId,price_per_kwh:price});
+      owner.priceDrafts.delete(key);feedback.textContent="Saved";
+    }catch{feedback.textContent="Could not save this price. Check that the record still exists and has an energy estimate.";}
+    finally{button.disabled=false;}
+  });
+  box.append(elem("div","Electricity price ("+(currency??hass.config?.currency??"currency")+"/kWh)","hint"),input,button,feedback);
+  return box;
+}
 
 function elem(tag, text, className) {
   const node = document.createElement(tag);
@@ -326,6 +354,7 @@ class AnalyticsCard extends HTMLElement {
       if (c.consumption || c.distance && c.energy) add(trip.consumption.estimated ? "Calculated consumption" : "Consumption", trip.consumption);
       if (c.duration) add("Duration", trip.duration);
       if (c.price_per_kwh !== undefined) add("Estimated energy cost", trip.cost);
+      else if (c.cost) add("Estimated replacement cost",read(hass,c.cost));
     } else {
       if (c.period_energy) add("Period energy", read(hass, c.period_energy));
       if (!c.driving_energy_total) message = "Select a cumulative driving-energy sensor to show the chart.";
@@ -411,10 +440,23 @@ class AnalyticsCard extends HTMLElement {
       }
       const rows = trips.slice(0,12).map(t => [
         dateText(t.end,lang,tz) ?? "—", addUnit(t.km,"km"), addUnit(t.min,"min"), addUnit(t.temp,"°C"),
-        t.kwh === null ? "—" : format.format(t.kwh/t.km*100)
+        t.kwh === null ? "—" : format.format(t.kwh/t.km*100),
+        t.cost===null?"—":format.format(t.cost)+" "+(t.currency??"")+(t.priceSource==="manual"?" (manual)":"")
       ]);
+      const edit=elem("details");edit.open=!!this.priceEditDetails?.open;this.priceEditDetails=edit;edit.append(elem("summary","Edit trip electricity prices"));
+      const hass=this._hass, vehicle=hass?.states?.[config.trip_history]?.attributes?.ev_analytics_vehicle;
+      let editable=0;
+      for(const trip of trips.slice(0,12)){
+        if(trip.kwh===null)continue;
+        const editor=priceEditor(this,hass,vehicle,"trip",trip.recordId,trip.price,trip.currency);
+        if(!editor)continue;
+        const row=elem("div",undefined,"metric");
+        row.append(elem("div",(dateText(trip.end,lang,tz)??"")+" · "+addUnit(trip.km,"km"),"label"),editor);
+        edit.append(row);editable++;
+      }
       this.detailContent.replaceChildren(
-        this.makeTable(["Ended","Distance","Duration","Outdoor","Est. kWh/100 km"],rows),
+        this.makeTable(["Ended","Distance","Duration","Outdoor","Est. kWh/100 km","Est. cost"],rows),
+        ...(editable?[edit]:[]),
         elem("p",trips.length > 12 ? "Showing the latest 12 trips. The local log keeps up to 40; no location or route is recorded."
           : "Energy is estimated from battery percentage; a dash means insufficient data. No location or route is recorded.","hint"),
       );
@@ -470,10 +512,10 @@ const ULTRA_FIELDS = {
   front_left: "Front left door / window", front_right: "Front right door / window",
   rear_left: "Rear left door / window", rear_right: "Rear right door / window",
   hood: "Hood", trunk: "Trunk",
+  windows: "Combined window status", window_front_left: "Front left window control", window_front_right: "Front right window control", window_rear_left: "Rear left window control", window_rear_right: "Rear right window control", lock_control: "Central lock control", trunk_control: "Trunk control", front_defrost: "Front windshield heating / defrost", rear_defrost: "Rear windshield heating", front_left_vent: "Driver seat ventilation", front_right_vent: "Passenger seat ventilation", charge_energy: "Vehicle session energy", charge_end: "Vehicle estimated charging end (timestamp)", charge_cost: "Vehicle-specific current session cost", charge_mode: "Vehicle-specific charging mode", charge_pv: "Vehicle-specific PV share", charge_error: "Vehicle charging fault", charge_complete: "Vehicle charging completed",
 };
-const ULTRA_KEYS = ["lock","doors","ignition","plug","charging","charge_power","charge_target","charge_time",
-  "cabin_temperature","outdoor_temperature","location","headlights","climate_control","front_left_seat","front_right_seat","rear_left_seat","rear_right_seat","front_left","front_right","rear_left","rear_right","hood","trunk"];
-const ultraPattern = /^(sensor|binary_sensor|lock|cover|switch|number|input_number|input_boolean|climate|select|device_tracker|light|button)\.[a-z0-9_]+$/;
+const ULTRA_KEYS = Object.keys(ULTRA_FIELDS).filter(key=>key!=="vehicle");
+const ultraPattern = /^(sensor|binary_sensor|lock|cover|switch|number|input_number|input_boolean|input_select|climate|select|device_tracker|light|button)\.[a-z0-9_]+$/;
 const locationPattern = /^(device_tracker|sensor)\.[a-z0-9_]+$/;
 const localImage = /^\/local\/[^\s\\]+$/;
 const nativeImage = /^\/api\/image\/serve\/[a-zA-Z0-9_-]{1,128}\/original$/;
@@ -540,6 +582,7 @@ export function ultraVehicles(hass, config={}) {
     const group = groups.get(attr.ev_analytics_vehicle);
     group.entities[attr.ev_analytics_key] = id;
     if (attr.ev_analytics_key === "soc") {
+      group.evcc = attr.ev_analytics_evcc ?? {};
       group.name = attr.ev_analytics_name || attr.friendly_name?.replace(/ Battery level$/i,"") || id;
       group.sources = Object.fromEntries(Object.entries(attr.ev_analytics_sources ?? {}).filter(([k,v])=>ULTRA_KEYS.includes(k)&&typeof v==="string"&&(k==="location"?locationPattern:ultraPattern).test(v)));
       for(const field of ["image","interior_image"]){const path=imagePath(attr.ev_analytics_images?.[field]);if(path)group.sources[field]=path;}
@@ -584,6 +627,7 @@ const ultraCSS = [
   ".hero{border-radius:16px;background:radial-gradient(ellipse at 50% 70%,rgba(127,127,127,.18),transparent 68%),var(--secondary-background-color,rgba(127,127,127,.06));padding:8px;display:grid;place-items:center;min-height:160px}.hero img{width:100%;height:auto;max-height:250px;object-fit:contain;display:block}.hero ha-icon{--mdc-icon-size:106px;opacity:.5;margin:22px}",
   ".chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr));gap:7px}.chip{text-align:start;border:1px solid var(--divider-color,#aaa);border-radius:12px;padding:7px;display:grid;gap:3px;min-width:0;align-content:start}.chip ha-icon{color:var(--accent);--mdc-icon-size:18px}.small{color:var(--secondary-text-color,#777);font-size:.75rem;line-height:1.3}.state{font-size:.88rem;font-weight:600;overflow-wrap:anywhere}",
   ".battery{display:grid;gap:9px;border:1px solid var(--divider-color,#aaa);border-radius:16px;padding:13px}.battery-head{display:flex;justify-content:space-between;align-items:end;gap:8px}.big{font-size:2rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums}.right{text-align:right}.bar{height:10px;border-radius:100px;background:var(--divider-color,#ddd);overflow:hidden}.fill{height:100%;background:linear-gradient(90deg,#1689b9,#39b78b);border-radius:100px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}.metric{text-align:start;border:1px solid var(--divider-color,#aaa);padding:11px;border-radius:12px;display:grid;gap:6px}.metric-value{font-size:1.1rem;font-weight:650;overflow-wrap:anywhere}",
+  ".price-editor{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;margin-top:8px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{font:inherit;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#999);border-radius:8px;padding:8px;min-width:0}.price-editor button{color:var(--accent)}",
   ".page.map-page{touch-action:auto}.map-slot{min-width:0;overflow:hidden;border-radius:14px}.map-slot:empty{display:none}",
   ".dots{display:flex;align-items:center;justify-content:center;gap:5px}.dot{width:44px;min-height:44px;display:grid;place-items:center}.dot span{width:8px;height:8px;border-radius:10px;background:var(--divider-color,#999)}.dot[aria-current=true] span{width:20px;background:var(--accent)}.dots .arrow{font-size:1.3rem}.dots button:disabled{opacity:.35;cursor:default}",
   ".interior{position:relative;margin:0 auto;width:min(100%,360px);border-radius:18px;overflow:hidden;background:var(--secondary-background-color,rgba(127,127,127,.07))}.interior img{width:100%;display:block;height:auto}.marker{position:absolute;transform:translate(-50%,-50%);background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#aaa);box-shadow:0 2px 6px #0003;border-radius:16px;padding:4px 7px;min-width:42px;max-width:42%;text-align:center;overflow-wrap:anywhere;line-height:1.15;display:grid;gap:3px;font-size:.7rem;min-height:44px}.inside-list{display:grid;gap:8px}.hint{font-size:.83rem;color:var(--secondary-text-color,#777);line-height:1.4;margin:0}",
@@ -593,6 +637,8 @@ const ultraCSS = [
 
 const carIllustration = "data:image/svg+xml,"+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="270" viewBox="0 0 640 270"><defs><linearGradient id="body" x1="0" x2="0.8" y1="0" y2="1"><stop stop-color="#b2c2d2"/><stop offset=".46" stop-color="#718ba4"/><stop offset="1" stop-color="#314960"/></linearGradient><linearGradient id="glass" x2="1" y2="1"><stop stop-color="#8da7bd"/><stop offset="1" stop-color="#182e40"/></linearGradient></defs><ellipse cx="320" cy="229" rx="270" ry="17" fill="#192b3a" opacity=".17"/><path d="M56 185q-6-35 22-53l83-14 54-57q18-17 57-21l135-3q32 2 61 19l69 60 41 13q20 16 21 51l-9 24H50z" fill="url(#body)" stroke="#314960" stroke-width="2"/><path d="M183 115l49-48q17-13 47-15h54l-15 63zm154 0 12-64h58q25 4 48 19l54 45z" fill="url(#glass)" stroke="#526e86" stroke-width="2"/><path d="M321 123v66m167-64-10 48M63 155l57-8m422 1 36 4" stroke="#263b50" stroke-opacity=".65" stroke-width="3" fill="none"/><path d="M66 141l47-10-2 12-43 11z" fill="#d9f9ff"/><path d="M551 132l28 8 6 13-34-5z" fill="#f57b81"/><path d="M77 193h487" stroke="#273d50" stroke-width="10" stroke-linecap="round"/><g fill="#203040" stroke="#314960" stroke-width="4"><circle cx="158" cy="197" r="44"/><circle cx="492" cy="197" r="44"/></g><g fill="#8195a9" stroke="#c5cfd7" stroke-width="4"><circle cx="158" cy="197" r="26"/><circle cx="492" cy="197" r="26"/></g><g fill="#415b72"><circle cx="158" cy="197" r="10"/><circle cx="492" cy="197" r="10"/></g><path d="M262 134h24m103 0h24" stroke="#c5d5e0" stroke-width="4" stroke-linecap="round"/></svg>`);
 function fallbackCar(){const image=elem("img");image.src=carIllustration;image.alt="Generic vehicle illustration";return image;}
+function chargeSource(source){return ({evcc:"EVCC matched vehicle",vehicle:"Vehicle charging signal",soc_inferred:"Stationary SOC increase",manual:"Manual correction",legacy:"Previous integration reference"})[source]??"Unknown";}
+
 function icon(name){const node=elem("ha-icon");node.setAttribute("icon",name);node.setAttribute("aria-hidden","true");return node;}
 function action(label,cls,click){const b=elem("button",undefined,cls);b.type="button";b.setAttribute("aria-label",label);b.addEventListener("click",click);return b;}
 function formatUltra(hass,entity) {
@@ -718,7 +764,7 @@ class UltraCard extends HTMLElement {
     const panelKey=JSON.stringify([group.id,this.pageIndex,settings,ids]);
     if(this.pageIndex===2){
       if(this.contentKey!==panelKey){this.contentKey=panelKey;this.childrenCards=[];
-        for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,duration:ids.trip_duration,trip_history:ids.trip_history}],
+        for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,duration:ids.trip_duration,cost:ids.trip_cost,trip_history:ids.trip_history}],
           ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]) {
           const card=document.createElement(tag);card.setConfig(cfg);this.childrenCards.push(card);
         }
@@ -730,9 +776,11 @@ class UltraCard extends HTMLElement {
     this.childrenCards=[];
     const values=Object.fromEntries([...new Set([...Object.values(ids),...ULTRA_KEYS.map(k=>settings[k]),...(settings.markers??[]).map(m=>m.entity)].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
     const attrs=hass?.states?.[ids.range]?.attributes??{};
-    const dataKey=JSON.stringify([panelKey,values,attrs.range_basis,attrs.full_range,attrs.factory_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c]);
+    const charges=hass?.states?.[ids.charge_history]?.attributes?.charges;
+    const dataKey=JSON.stringify([panelKey,values,attrs.range_basis,attrs.full_range,attrs.factory_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c,attrs.charge_reference_source,attrs.charge_reference_at,charges]);
     if(this.contentKey===dataKey)return;
     const keepOpen=this.lastPanel===panelKey&&this.rangeDetails?.open;
+    const chargeWasOpen=this.lastPanel===panelKey&&this.chargeDetails?.open;
     this.contentKey=dataKey;this.lastPanel=panelKey;this.panel.replaceChildren();
     const chips=(items)=>{const row=elem("div",undefined,"chips");for(const [field,label,ico] of items){
       if(!settings[field])continue;const chip=action(label+" details","chip",()=>this.moreInfo(settings[field]));chip.append(icon(ico),elem("div",label,"small"),elem("div",values[settings[field]],"state"));row.append(chip);
@@ -747,7 +795,7 @@ class UltraCard extends HTMLElement {
     if(this.pageIndex===0){
       const statuses=chips([["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["ignition","Ready","mdi:power"],["plug","Cable","mdi:power-plug"],["charging","Charging","mdi:lightning-bolt"]]);if(statuses.children.length)this.panel.append(statuses);
       const hero=elem("div",undefined,"hero");if(settings.image){const img=elem("img");img.src=settings.image;img.alt=group.name;img.addEventListener("error",()=>hero.replaceChildren(fallbackCar()));hero.append(img);}else hero.append(fallbackCar());
-      this.panel.append(hero,battery(),metrics([["Odometer",ids.odometer],["Since last charge",ids.since_charge]]));
+      this.panel.append(hero,battery(),metrics([["Odometer",ids.odometer],["Since last charge",ids.since_charge],["Predicted consumption",ids.expected_consumption]]));
       this.rangeDetails=elem("details");this.rangeDetails.open=!!keepOpen;
       const details=elem("summary","Why this range?");this.rangeDetails.append(details,elem("p",RANGE_BASIS[attrs.range_basis]??"Uses the EV Analytics range sensor.","hint"));
       if(numberOf(attrs.full_range)!==null)this.rangeDetails.append(elem("p","Equivalent at 100%: "+Math.round(attrs.full_range)+" km","hint"));
@@ -755,6 +803,7 @@ class UltraCard extends HTMLElement {
       if(numberOf(attrs.learned_ranges)!==null)this.rangeDetails.append(elem("p","Learning samples: "+attrs.learned_ranges,"hint"));
       if(attrs.range_basis==="learned_temperature"&&numberOf(attrs.comparable_temperature_samples)!==null)this.rangeDetails.append(elem("p","Similar-temperature samples: "+attrs.comparable_temperature_samples,"hint"));
       if(numberOf(attrs.outside_temperature_c)!==null)this.rangeDetails.append(elem("p","Outdoor temperature: "+attrs.outside_temperature_c+" °C","hint"));
+      if(attrs.charge_reference_source)this.rangeDetails.append(elem("p","Charge reference: "+chargeSource(attrs.charge_reference_source),"hint"));
       this.panel.append(this.rangeDetails);
     }else if(this.pageIndex===1){
       const markers=[...INTERIOR_MARKERS.filter(([k])=>settings[k]).map(([k,x,y,label])=>({label,entity:settings[k],x,y})),...(settings.markers??[])];
@@ -771,6 +820,33 @@ class UltraCard extends HTMLElement {
     }else{
       this.panel.append(battery(),chips([["charging","Charging","mdi:lightning-bolt"],["plug","Cable","mdi:power-plug"]]),metrics([["Charging power",settings.charge_power],["Target",settings.charge_target],["Time remaining",settings.charge_time],["Outdoor temperature",settings.outdoor_temperature]]));
       if(!settings.charge_power&&!settings.charge_time&&!settings.charge_target)this.panel.append(elem("p","Map optional charging sensors in the card editor for live power, target and remaining time.","hint"));
+      if(ids.charge_history){
+        this.panel.append(metrics([["Last observed battery gain (est.)",ids.last_charge_stored],["Observed EVCC grid energy",ids.last_charge_grid],["Last observed charge cost (est.)",ids.last_charge_cost],["Observed EVCC cost",ids.last_charge_observed_cost],["EVCC reported session cost",ids.last_charge_evcc_reported_cost],["EVCC reported average rate",ids.last_charge_evcc_reported_rate]]));
+        const journal=elem("details");journal.open=!!chargeWasOpen;
+        this.chargeDetails=journal;journal.append(elem("summary","Charging history"));
+        const list=Array.isArray(charges)?charges.slice(-12).reverse():[];
+        for(const entry of list){
+          const line=elem("div",undefined,"metric"),source=chargeSource(entry.source);
+          const formatValue=(n,unit)=>numberOf(n)===null?"—":Number(n).toFixed(2)+" "+unit;
+          const timestamp=dateText(entry.end,hass?.locale?.language||hass?.language,hass?.config?.time_zone)??"";
+          line.append(elem("div",source+" · "+timestamp,"small"),
+            elem("div",formatValue(entry.start_soc,"%")+" → "+formatValue(entry.end_soc,"%"),"metric-value"),
+            elem("div","Battery gain: "+formatValue(entry.stored_kwh,"kWh")+" · Observed grid: "+formatValue(entry.observed_grid_kwh,"kWh"),"small"),
+            elem("div","Estimated grid: "+formatValue(entry.estimated_grid_kwh,"kWh")+" · Estimated cost: "+formatValue(entry.estimated_cost,entry.currency??""),"small"),
+            elem("div","Cost of observed EVCC energy: "+formatValue(entry.observed_cost,entry.currency??""),"small"));
+          if(numberOf(entry.evcc_reported_cost)!==null||numberOf(entry.evcc_reported_rate)!==null)
+            line.append(elem("div","EVCC reported: "+formatValue(entry.evcc_reported_cost,entry.currency??"")+" · "+formatValue(entry.evcc_reported_rate,(entry.currency??"")+"/kWh"),"small"));
+          if(entry.price_source==="manual")line.append(elem("div","Manual tariff: "+formatValue(entry.price_per_kwh,(entry.currency??"")+"/kWh"),"small"));
+          if(entry.source!=="evcc"&&numberOf(entry.estimated_grid_kwh)!==null){
+            const editor=priceEditor(this,hass,group.id,"charge",entry.record_id,entry.price_per_kwh,entry.currency);
+            if(editor)line.append(editor);
+          }
+          journal.append(line);
+        }
+        if(!list.length)journal.append(elem("p","No qualified charging event has been observed yet.","hint"));
+        journal.append(elem("p","SOC-inferred charges are not necessarily public charges. EVCC meter readings cover only observed charging intervals. EVCC reported costs are the latest matched session values; manual and configured tariffs remain estimates.","hint"));
+        this.panel.append(journal);
+      }
       this.panel.append(elem("p","Displays vehicle data only. No charging or vehicle commands are sent automatically.","hint"));
     }
   }
@@ -786,6 +862,9 @@ export function registerCards(registry = window.customElements) {
       window.customCards.push({ type: tag, name: "EV Analytics: " + title, description, preview: true });
     }
   }
+  const studioTag="ev-vehicle-studio";
+  if(!registry.get(studioTag))registry.define(studioTag, createStudioCard({elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,RANGE_BASIS,ULTRA_FIELDS}));
+  if(!window.customCards.some(card=>card.type===studioTag))window.customCards.push({type:studioTag,name:"EV Analytics: Studio Dashboard",description:"Premium two-page vehicle overview and controls, charging animation, insights and location",preview:true});
   const tag = "ev-vehicle-ultra";
   if (!registry.get(tag)) registry.define(tag, UltraCard);
   if (!window.customCards.some(card => card.type === tag)) window.customCards.push({type:tag,name:"EV Analytics: Vehicle Ultra",description:"Multi-vehicle garage with swipeable overview, interior, insights, charging and location",preview:true});

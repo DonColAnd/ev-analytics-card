@@ -108,7 +108,7 @@ class TestLearning(unittest.TestCase):
         self.assertEqual(len(m.samples),0)
         restored=model.RangeLearner.from_store(asdict(m))
         self.assertEqual(restored.trips,m.trips)
-        self.assertEqual(set(restored.trips[-1]),{"end","km","min","kwh","temp_c"})
+        self.assertEqual(set(restored.trips[-1]),{"record_id","end","km","min","kwh","temp_c"})
 
     def test_late_large_correction_does_not_overstate_temperature_coverage(self):
         m=model.RangeLearner()
@@ -116,3 +116,24 @@ class TestLearning(unittest.TestCase):
         m._accept_pending()
         self.assertIsNone(m.trips[0]["temp_c"])
         self.assertIsNone(m.samples[0]["temp"])
+
+    def test_manual_trip_price_changes_only_selected_record(self):
+        m=model.RangeLearner(trips=[{"record_id":100,"end":100,"km":30,"kwh":6.0,"efficiency":.8,"currency":"EUR"},
+                                         {"record_id":200,"end":200,"km":20,"kwh":4.0}])
+        m.samples=[{"km":30,"soc":8,"temp":4}]
+        changed=m.set_trip_price(100,.6,.9,"EUR")
+        self.assertEqual(changed["cost"],4.5)
+        self.assertEqual(changed["price_source"],"manual")
+        self.assertEqual(m.trips[1]["kwh"],4.0)
+        self.assertNotIn("cost",m.trips[1])
+        self.assertEqual(m.samples,[{"km":30,"soc":8,"temp":4}])
+        with self.assertRaises(ValueError): m.set_trip_price(999,.5,.9,"EUR")
+
+    def test_old_duplicate_timestamps_get_distinct_editable_ids(self):
+        old={"trips":[{"end":100,"km":10,"kwh":2},{"end":100,"km":20,"kwh":4}]}
+        m=model.RangeLearner.from_store(old)
+        a,b=[r["record_id"] for r in m.trips]
+        self.assertNotEqual(a,b)
+        m.set_trip_price(b,.5,.9,"EUR")
+        self.assertNotIn("cost",m.trips[0])
+        self.assertEqual(m.trips[1]["cost"],2.22)
