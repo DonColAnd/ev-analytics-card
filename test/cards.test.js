@@ -562,3 +562,23 @@ test("Editor uses one seat marker, and respects a hidden or unconfigured functio
   ed.setConfig(cfg);ed.hass=h;assert.equal(ed.markers.length,1);assert.equal(ed.marker,"front_left_seat");assert.equal(ed.markers[0].seatControls.length,2);
   ed.setConfig({...cfg,vehicles:{"sensor.a":{...cfg.vehicles["sensor.a"],hide_marker_front_left_seat:true}}});assert.equal(ed.markers.length,1);assert.equal(ed.marker,"front_left_vent");assert.equal(ed.markers[0].seatControls,undefined);
 });
+
+test("Studio vehicle toggle follows selected vehicle, retains page and respects the pin filter",()=>{
+ const mk=(group,name,soc,lock)=>({state:String(soc),attributes:{unit_of_measurement:"%",ev_analytics_key:"soc",ev_analytics_vehicle:group,ev_analytics_name:name,ev_analytics_sources:{lock_control:lock}}});
+ const h={...hass,states:{"sensor.a":mk("a","BYD",60,"lock.a"),"sensor.b":mk("b","Ford",45,"lock.b"),"lock.a":state("locked"),"lock.b":state("unlocked")}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({hide_analytics:true});card.hass=h;
+ assert.equal(card.cars.children.length,2);assert.match(text(card.cars.children[0]),/BYD/);assert.match(text(card.cars.children[1]),/Ford/);
+ assert.equal(card.cars.children[0].attributes["aria-pressed"],"true");card.go(1);card.cars.children[1].listeners.click();
+ assert.equal(card.pageIndex,1);assert.equal(card.selected,"b");assert.equal(card.markerNodes[0].entity,"lock.b");assert.equal(card.cars.children[1].attributes["aria-pressed"],"true");
+ card.setConfig({vehicle:"sensor.a",hide_analytics:true});assert.equal(card.cars.children.length,0);assert.equal(card.selected,"a");
+});
+test("Studio overview locking visibility and top-view marker are independent per vehicle",()=>{
+ const mk=(g,name,lock)=>({state:"62",attributes:{unit_of_measurement:"%",ev_analytics_key:"soc",ev_analytics_vehicle:g,ev_analytics_name:name,ev_analytics_sources:{lock,lock_control:lock}}});
+ const h={...hass,states:{"sensor.a":mk("a","BYD","lock.a"),"sensor.b":mk("b","Ford","lock.b"),"lock.a":state("locked"),"lock.b":state("unlocked")}};
+ const C=registry.get("ev-vehicle-studio"), card=new C();card.setConfig({hide_analytics:true,vehicles:{"sensor.a":{hide_overview_lock:true},"sensor.b":{hide_marker_lock:true}}});card.hass=h;
+ assert.doesNotMatch(text(card.status),/Lock/);assert.equal(card.markerNodes[0].entity,"lock.a");card.cars.children[1].listeners.click();
+ assert.match(text(card.status),/Lock/);assert.equal(card.markerNodes.length,0);
+ const ed=C.getConfigElement();ed.setConfig(card.config);ed.hass=h;
+ assert.ok(ed.vehicleForm.schema.some(f=>f.name==="hide_overview_lock"));assert.equal(ed.vehicleForm.data.hide_overview_lock,true);
+ ed.car.value="sensor.b";ed.car.listeners.change();assert.equal(ed.vehicleForm.data.hide_overview_lock,undefined);
+});

@@ -100,7 +100,7 @@ const MARKERS=[
  ["hood","hood","Hood","mdi:car",23,13,true,""],
 ];
 const DE={
- "Overview":"Übersicht","Controls":"Steuerung","Vehicle controls":"Fahrzeugsteuerung","My vehicle":"Mein Fahrzeug",
+ "Select vehicle":"Fahrzeug auswählen","Overview":"Übersicht","Controls":"Steuerung","Vehicle controls":"Fahrzeugsteuerung","My vehicle":"Mein Fahrzeug",
  "Battery level":"Akkustand","Realistic range":"Reale Reichweite","Target":"Ladeziel","Parked":"Geparkt",
  "Connected · waiting":"Verbunden · wartet","Charging":"Lädt","Solar charging":"PV-Laden","Charge complete":"Ladung abgeschlossen",
  "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
@@ -130,7 +130,7 @@ const css=`
 :host{display:block;color:var(--primary-text-color,#202124);--accent:var(--primary-color,#63afe8);--panel:var(--secondary-background-color,rgba(127,127,127,.09));--muted:var(--secondary-text-color,#8190a1);--line:var(--divider-color,rgba(127,127,127,.25))}
 *{box-sizing:border-box}ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff));border-radius:var(--ha-card-border-radius,22px)}
 .stack{display:grid;gap:12px;min-width:0}.section{padding:16px;display:grid;gap:10px}.section h3{margin:0;font-size:1.13rem;letter-spacing:-.025em;font-weight:690}
-.cars{display:flex;gap:7px;overflow:auto;padding:12px 14px 0}.cars:empty{display:none}.cars button{border:1px solid var(--line);border-radius:12px;white-space:nowrap;min-height:44px;background:var(--panel)}.cars button[aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+.cars{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:12px 14px 0}.cars:empty{display:none}.cars button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line);border-radius:999px;min-height:44px;max-width:100%;padding:8px 13px;background:var(--panel);font-weight:620;line-height:1.2}.cars button span{min-width:0;overflow-wrap:anywhere}.cars button ha-icon{--mdc-icon-size:20px;flex:none;color:var(--muted)}.cars button[aria-pressed=true]{border-color:var(--accent)}.cars button[aria-pressed=true] ha-icon{color:var(--accent)}
 button,input{font:inherit;color:inherit}button{border:0;background:transparent;cursor:pointer;min-height:44px;padding:8px;min-width:0}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .viewport{overflow:hidden}.track{display:grid;grid-template-columns:100% 100%;width:100%;transition:transform .28s cubic-bezier(.22,.7,.2,1);touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}.track[data-page="1"]{transform:translateX(-100%)}.page{display:flex;min-width:0;min-height:560px;flex-direction:column;gap:11px;padding:16px 16px 12px}
 .head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-height:48px}.head h2{margin:1px 0 0;font-size:1.48rem;line-height:1.16;font-weight:730;letter-spacing:-.035em;overflow-wrap:anywhere}.meta{font-size:.72rem;color:var(--muted);font-weight:550;letter-spacing:.045em}.badge{display:flex;align-items:center;gap:5px;border:1px solid transparent;border-radius:20px;padding:6px 0;max-width:45%;font-size:.72rem;color:var(--stateColor,var(--muted));font-weight:650;line-height:1.15}.badge ha-icon{--mdc-icon-size:16px;flex:none}
@@ -176,7 +176,7 @@ export function createStudioCard(d){
   constructor(){
     super();this.pageIndex=0;
     const root=this.attachShadow({mode:"open"});this.stack=mk("div","stack");this.central=mk("ha-card","central");
-    this.cars=mk("div","cars");this.viewport=mk("div","viewport");this.track=mk("div","track");this.track.setAttribute("data-page","0");
+    this.cars=mk("div","cars");this.cars.setAttribute("role","group");this.viewport=mk("div","viewport");this.track=mk("div","track");this.track.setAttribute("data-page","0");
     this.overview=mk("section","page");this.controls=mk("section","page");
     this.track.append(this.overview,this.controls);this.viewport.append(this.track);
     this.pager=mk("nav","pager");this.dots=[0,1].map((i)=>{const b=action(i?"Controls":"Overview","",()=>this.go(i));b.append(mk("span"));return b;});this.pager.append(...this.dots);
@@ -208,7 +208,7 @@ export function createStudioCard(d){
     const numbers={image_scale:[.6,1.3,.05],image_offset:[-50,50,1],interior_scale:[.7,1.15,.05],interior_offset:[-35,35,1],animation_speed:[.7,4,.1]};
     for(const [name,[min,max,step]] of Object.entries(numbers))schema.push({name,selector:{number:{min,max,step,mode:"slider"}}});
     for(const name of ["normal_color","active_color","pv_color","accent_color"])schema.push({name,selector:{rgb_color:{}}});
-    for(const name of ["hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_charging_info","hide_range_explanation"])schema.push({name,selector:{boolean:{}}});
+    for(const name of ["hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_charging_info","hide_range_explanation","hide_overview_lock"])schema.push({name,selector:{boolean:{}}});
     for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
     for(const [id,,label] of MARKERS){
       for(const axis of ["x","y"])schema.push({name:"marker_"+id+"_"+axis,selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}});
@@ -221,7 +221,7 @@ export function createStudioCard(d){
         {name:"extra_"+i+"_x",selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}},
         {name:"extra_"+i+"_y",selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}});
     }
-    const labels={vehicle:"Pin one EV Analytics vehicle (optional)",name:"Vehicle display name",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior /local/ path",interior_image:"Existing top-view /local/ path",image_scale:"Exterior image scale",image_offset:"Exterior vertical offset (px)",interior_scale:"Top-view image scale",interior_offset:"Top-view vertical offset (px)",animation_speed:"Charging animation duration (seconds)",normal_color:"Normal battery color",active_color:"Active charging color",pv_color:"Solar charging color",accent_color:"Accent color",hide_analytics:"Hide integrated analytics cards",hide_temperatures:"Hide temperatures",hide_location:"Hide location",hide_odometer:"Hide odometer",hide_charging_info:"Hide expanded charging information",hide_range_explanation:"Hide range explanation",...ULTRA_FIELDS};
+    const labels={vehicle:"Pin one EV Analytics vehicle (optional)",name:"Vehicle display name",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior /local/ path",interior_image:"Existing top-view /local/ path",image_scale:"Exterior image scale",image_offset:"Exterior vertical offset (px)",interior_scale:"Top-view image scale",interior_offset:"Top-view vertical offset (px)",animation_speed:"Charging animation duration (seconds)",normal_color:"Normal battery color",active_color:"Active charging color",pv_color:"Solar charging color",accent_color:"Accent color",hide_analytics:"Hide integrated analytics cards",hide_temperatures:"Hide temperatures",hide_location:"Hide location",hide_odometer:"Hide odometer",hide_charging_info:"Hide expanded charging information",hide_range_explanation:"Hide range explanation",hide_overview_lock:"Hide locking status on overview (keep top-view lock control)",...ULTRA_FIELDS};
     for(const [id,,label] of MARKERS){labels["marker_"+id+"_x"]=label+" horizontal position (%)";labels["marker_"+id+"_y"]=label+" vertical position (%)";labels["hide_marker_"+id]="Hide "+label;}
     for(let i=1;i<=3;i++)for(const [field,label] of [["entity","status or control entity"],["control","separate control (optional)"],["label","label"],["icon","icon"],["x","horizontal position (%)"],["y","vertical position (%)"]])labels["extra_"+i+"_"+field]="Custom control "+i+" "+label;
     return {schema,computeLabel:({name})=>labels[name]??name};
@@ -291,7 +291,8 @@ export function createStudioCard(d){
   }
   build(group,groups){
     const c=this.styles(group),ids=group.entities;
-    this.cars.replaceChildren(...(groups.length>1?groups.map(g=>{const b=action(g.name,"",()=>{this.selected=g.id;this.buildKey=null;this.go(0);this.update();});b.textContent=g.name;flag(b,"aria-pressed",g.id===group.id);return b;}):[]));
+    this.cars.setAttribute("aria-label",this.t("Select vehicle"));
+    this.cars.replaceChildren(...(groups.length>1?groups.map(g=>{const b=action(g.name,"",()=>{if(this.selected===g.id)return;this.selected=g.id;this.buildKey=null;this.closeSeat();this.overlay.hidden=true;this.overlay.replaceChildren();this.update();this.cars.children[groups.findIndex(v=>v.id===g.id)]?.focus?.();});b.append(icon("mdi:car"),mk("span",undefined,g.name));flag(b,"aria-pressed",g.id===group.id);return b;}):[]));
     const header=mk("div","head"),title=mk("div");title.append(mk("div","meta",this.t("My vehicle")),mk("h2",undefined,group.name));
     this.badge=mk("div","badge");header.append(title,this.badge);
     this.status=mk("div","statusline");this.hero=mk("div","hero");
@@ -336,7 +337,7 @@ export function createStudioCard(d){
     const c=studioSettings(this.config,group),ids=group.entities;
     const lang=hass?.locale?.language||hass?.language||"en";
     const key=JSON.stringify([group.id,group.name,group.settings,group.evcc,ids,groups.map(g=>[g.id,g.name]),lang]);
-    if(key!==this.buildKey){this.closeSeat();this.buildKey=key;this.build(group,groups);}
+    if(key!==this.buildKey){this.closeSeat();this.overlay.hidden=true;this.overlay.replaceChildren();this.buildKey=key;this.build(group,groups);}
     const soc=percent(state(hass,ids.soc)),charge=resolveChargeDisplay(hass,group,soc);
     const attrs=hass?.states?.[ids.range]?.attributes??{};
     const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
@@ -364,7 +365,7 @@ export function createStudioCard(d){
   updateOverview(group,c,ids,v,attrs,soc,charge){
     const h=this._hass,label=this.t(charge.ready&&["idle","unknown"].includes(charge.kind)?"Ready to drive":LABELS[charge.kind]);
     this.central.setAttribute("data-state",charge.kind);this.badge.replaceChildren(icon(ICONS[charge.kind]),mk("span",undefined,label));
-    this.status.replaceChildren(...[["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["windows","Windows","mdi:car-door-lock"],["plug","Cable","mdi:power-plug"]].filter(([field])=>!!c[field]||field==="plug"&&group.evcc?.connected).map(([field,name,ico])=>{const bit=mk("div","statusbit");const value=field==="plug"&&!c[field]?(charge.connected===true?this.t("Connected"):charge.connected===false?this.t("Disconnected"):"—"):v[c[field]]??"—";bit.append(icon(ico),mk("span",undefined,this.t(name)),mk("b",undefined,value));return bit;}));
+    this.status.replaceChildren(...[["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["windows","Windows","mdi:car-door-lock"],["plug","Cable","mdi:power-plug"]].filter(([field])=>(field!=="lock"||!c.hide_overview_lock)&&(!!c[field]||field==="plug"&&group.evcc?.connected)).map(([field,name,ico])=>{const bit=mk("div","statusbit");const value=field==="plug"&&!c[field]?(charge.connected===true?this.t("Connected"):charge.connected===false?this.t("Disconnected"):"—"):v[c[field]]??"—";bit.append(icon(ico),mk("span",undefined,this.t(name)),mk("b",undefined,value));return bit;}));
     text(this.socText,soc===null?"—":format(h,soc,"%",0));text(this.rangeText,v[ids.range]??"—");
     this.bar.setAttribute("style","--soc:"+(soc??0)+"%;--limit:"+(charge.fields.target??0)+"%");
     if(soc===null)this.bar.removeAttribute("aria-valuenow");else flag(this.bar,"aria-valuenow",soc);
