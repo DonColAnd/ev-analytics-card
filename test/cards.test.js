@@ -582,3 +582,13 @@ test("Studio overview locking visibility and top-view marker are independent per
  assert.ok(ed.vehicleForm.schema.some(f=>f.name==="hide_overview_lock"));assert.equal(ed.vehicleForm.data.hide_overview_lock,true);
  ed.car.value="sensor.b";ed.car.listeners.change();assert.equal(ed.vehicleForm.data.hide_overview_lock,undefined);
 });
+
+test("Seat configuration labels are explicit and duplicate mapping produces a useful warning",()=>{
+ const C=registry.get("ev-vehicle-studio"), labels=C.getConfigForm().computeLabel;
+ assert.equal(labels({name:"front_left_seat"}),"Driver seat heating");assert.equal(labels({name:"front_left_vent"}),"Driver seat ventilation");
+ const h={...hass,states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",unit_of_measurement:"%"}}, "switch.vent":state("off"),"switch.heat":state("on")}};
+ const ed=C.getConfigElement();ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{front_left_seat:"switch.vent",front_left_vent:"switch.vent"}}});ed.hass=h;
+ assert.match(ed.hint.textContent,/same entity is selected/);assert.equal(ed.markers.length,1);assert.equal(ed.markers[0].seatControls,undefined);
+ ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{front_left_seat:"switch.heat",front_left_vent:"switch.vent"}}});
+ assert.doesNotMatch(ed.hint.textContent,/same entity is selected/);assert.equal(ed.markers[0].seatControls.length,2);
+});

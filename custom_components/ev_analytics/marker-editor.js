@@ -186,6 +186,8 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
       this.choice.replaceChildren(...this.markers.map(m=>{const o=elem("option",m.label);o.value=m.key;return o;}));
       this.preview.replaceChildren(this.frame);
       this.hint.textContent=!group?"Set up at least one EV Analytics vehicle first.":!this.markers.length?"Assign a control entity in Selected vehicle settings below.":group.settings.interior_image?"Coordinates are relative to the complete image, including transparent padding.":"No top-view image selected; the generic schematic shows your marker layout.";
+      const duplicateSeats=[["front_left_seat","front_left_vent","Driver seat"],["front_right_seat","front_right_vent","Passenger seat"]].filter(([heat,vent])=>group?.settings[heat]&&group.settings[heat]===group.settings[vent]).map(([, , name])=>name);
+      if(duplicateSeats.length)this.hint.textContent+=" "+duplicateSeats.join(" / ")+": the same entity is selected for heating and ventilation. Choose the separate heating and ventilation entities to get the combined seat menu.";
       this.selectMarker();
       this.syncForms();
     }

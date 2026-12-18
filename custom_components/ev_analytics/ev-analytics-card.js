@@ -520,7 +520,7 @@ const ULTRA_FIELDS = {
   plug: "Charge cable", charging: "Charging status", charge_power: "Charging power",
   charge_target: "Charge target", charge_time: "Charging time remaining",
   cabin_temperature: "Cabin temperature", outdoor_temperature: "Outdoor temperature", location: "Vehicle GPS / location",
-  headlights: "Headlights", climate_control: "Climate control", front_left_seat: "Front left seat", front_right_seat: "Front right seat", rear_left_seat: "Rear left seat", rear_right_seat: "Rear right seat",
+  headlights: "Headlights", climate_control: "Climate control", front_left_seat: "Driver seat heating", front_right_seat: "Passenger seat heating", rear_left_seat: "Rear left seat heating", rear_right_seat: "Rear right seat heating",
   front_left: "Front left door / window", front_right: "Front right door / window",
   rear_left: "Rear left door / window", rear_right: "Rear right door / window",
   hood: "Hood", trunk: "Trunk",
