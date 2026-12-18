@@ -24,6 +24,14 @@ export function markerLayout(settings,defaults){
       x:position(c["marker_"+id+"_x"],x),y:position(c["marker_"+id+"_y"],y),
       xKey:"marker_"+id+"_x",yKey:"marker_"+id+"_y"});
   }
+  // One handle per physical seat when both independent comfort entities are mapped.
+  // Keep the heating position as the anchor; individual hide settings still apply.
+  for(const [heatId,ventId,label] of [["front_left_seat","front_left_vent","Driver seat"],["front_right_seat","front_right_vent","Passenger seat"]]){
+    const heat=out.find(m=>m.id===heatId),vent=out.find(m=>m.id===ventId);
+    if(!heat||!vent)continue;
+    if(heat.entity!==vent.entity)Object.assign(heat,{label,icon:"mdi:car-seat",seatControls:[heat,vent].map(({entity,display,label,icon,id})=>({entity,display,label,icon,id}))});
+    out.splice(out.indexOf(vent),1);
+  }
   for(const [index,m] of (c.markers??[]).entries()){
     out.push({key:"custom_"+index,id:"custom",entity:m.control??m.entity,display:m.entity,label:m.label,icon:safeIcon(m.icon),secure:true,type:"",
       x:position(m.x,50),y:position(m.y,50),customIndex:index});

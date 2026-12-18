@@ -538,3 +538,27 @@ test("Studio HA native settings form edits the selected car and keeps upload/pat
  assert.equal(events.at(-1).detail.config.vehicles["sensor.b"].marker_lock_x,55);
  assert.equal(events.at(-1).detail.config.vehicles["sensor.b"].interior_image_upload.media_content_id,upload.media_content_id);
 });
+
+test("Studio pairs heat and ventilation for the same seat without merging HA controls",()=>{
+  const mk=(group,name)=>({state:"62",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:group,ev_analytics_name:name,unit_of_measurement:"%"}});
+  const h={...hass,states:{"sensor.a":mk("a","BYD"),"sensor.b":mk("b","Other"),"select.heat":state("off"),"select.vent":state("2"),"switch.right_heat":state("on")},callService:()=>{throw Error("No vehicle service");}};
+  const C=registry.get("ev-vehicle-studio"), card=new C(),events=[];
+  card.dispatchEvent=e=>{events.push(e);return true;};
+  card.setConfig({hide_analytics:true,vehicles:{"sensor.a":{front_left_seat:"select.heat",front_left_vent:"select.vent",front_right_seat:"switch.right_heat",marker_front_left_seat_x:30,marker_front_left_seat_y:45}}});card.hass=h;card.go(1);
+  assert.equal(card.markerNodes.length,2);
+  const marker=card.markerNodes.find(m=>m.id==="front_left_seat");assert.equal(marker.label,"Driver seat");assert.equal(marker.x,30);assert.equal(marker.y,45);assert.deepEqual(marker.seatControls.map(c=>c.entity),["select.heat","select.vent"]);assert.match(text(marker.button),/Ventilation/);assert.match(marker.button.attributes.class,/on/);
+  marker.button.listeners.click();assert.equal(card.overlay.hidden,false);assert.equal(card.seatMenu.rows.length,2);
+  const options=card.seatMenu.rows;assert.match(text(options[0].button),/Heating/);assert.match(text(options[1].button),/Ventilation/);
+  card.hass={...h,states:{...h.states,"select.heat":state("unavailable")}};
+  assert.equal(options[0].button.disabled,true);assert.equal(options[1].button.disabled,false);
+  options[1].button.listeners.click();assert.equal(events.length,1);assert.equal(events[0].type,"hass-more-info");assert.equal(events[0].detail.entityId,"select.vent");assert.equal(card.overlay.hidden,true);
+  card.hass=h;marker.button.listeners.click();card.seatMenu.rows[0].button.listeners.click();assert.equal(events.at(-1).detail.entityId,"select.heat");
+  marker.button.listeners.click();card.cars.children[1].listeners.click();assert.equal(card.overlay.hidden,true);assert.equal(card.markerNodes.length,0);
+});
+test("Editor uses one seat marker, and respects a hidden or unconfigured function",()=>{
+  const h={...hass,states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",unit_of_measurement:"%"}}, "switch.heat":state("on"),"switch.vent":state("off")}};
+  const C=registry.get("ev-vehicle-studio"), ed=C.getConfigElement();
+  const cfg={type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{front_left_seat:"switch.heat",front_left_vent:"switch.vent"}}};
+  ed.setConfig(cfg);ed.hass=h;assert.equal(ed.markers.length,1);assert.equal(ed.marker,"front_left_seat");assert.equal(ed.markers[0].seatControls.length,2);
+  ed.setConfig({...cfg,vehicles:{"sensor.a":{...cfg.vehicles["sensor.a"],hide_marker_front_left_seat:true}}});assert.equal(ed.markers.length,1);assert.equal(ed.marker,"front_left_vent");assert.equal(ed.markers[0].seatControls,undefined);
+});

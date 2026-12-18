@@ -1,4 +1,4 @@
-import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=1";
+import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=2";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
 const N=v=>typeof v==="number"&&Number.isFinite(v)?v:typeof v==="string"&&v.trim()&&Number.isFinite(Number(v))?Number(v):null;
@@ -116,7 +116,7 @@ const DE={
  "The selected control opens in Home Assistant. No command is sent by this card.":"Die verknüpfte HA-Steuerung wird geöffnet. Die Karte sendet keinen Fahrzeugbefehl.",
  "No controls configured.":"Keine Bedienelemente konfiguriert.","No location entity configured.":"Keine GPS-Entität konfiguriert.",
  "No valid reported position.":"Keine gültige Position verfügbar.","Could not load native map.":"HA-Karte konnte nicht geladen werden.",
- "Front defrost":"Frontscheibe","Central locking":"Verriegelung","Climate":"Klima","Driver seat heat":"Sitzheizung L","Passenger seat heat":"Sitzheizung R",
+ "Front defrost":"Frontscheibe","Central locking":"Verriegelung","Climate":"Klima","Driver seat":"Fahrersitz","Passenger seat":"Beifahrersitz","Heating":"Heizung","Ventilation":"Belüftung","Off":"Aus","Driver seat heat":"Sitzheizung L","Passenger seat heat":"Sitzheizung R",
  "Driver seat ventilation":"Sitzlüftung L","Passenger seat ventilation":"Sitzlüftung R","Front left window":"Fenster VL","Front right window":"Fenster VR",
  "Rear left window":"Fenster HL","Rear right window":"Fenster HR","Rear left seat heat":"Sitzheizung HL","Rear right seat heat":"Sitzheizung HR",
  "Rear defrost":"Heckscheibe","Trunk":"Kofferraum","Lights":"Licht","Hood":"Motorhaube","View only":"Nur Anzeige",
@@ -147,7 +147,7 @@ button,input{font:inherit;color:inherit}button{border:0;background:transparent;c
 .marker{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);min-width:44px;min-height:44px;max-width:48%;border-radius:14px;background:#1a222be8;color:#f1f5fb;border:1px solid #ffffff44;box-shadow:0 2px 6px #0004;display:grid;justify-items:center;align-content:center;gap:2px;padding:4px 6px;font-size:.68rem;line-height:1.1;overflow-wrap:anywhere;text-align:center}.marker ha-icon{--mdc-icon-size:19px}.marker.on{background:#21647de8;color:#b8efff;box-shadow:0 0 0 2px #52b7dc55}.marker.heat.on{background:#8c4d2de8;color:#ffe0b9}.marker.security.on{background:#185843e8;color:#c1ffe4}.marker.unavailable{opacity:.65}.marker[disabled]{cursor:default}
 .control-foot{display:flex;align-items:center;justify-content:center;gap:5px;text-align:center;color:var(--muted);font-size:.73rem}.control-foot ha-icon{--mdc-icon-size:15px}.hint{font-size:.8rem;color:var(--muted);line-height:1.4;margin:0}
 details{border-top:1px solid var(--line);padding-top:9px}summary{cursor:pointer;font-size:.88rem;font-weight:650;line-height:1.4}details p{margin:7px 0 0}.journal{display:grid;gap:8px}.journal>div{background:var(--panel);border-radius:13px;padding:10px;display:grid;gap:5px}.price-editor{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--ha-card-background,var(--card-background-color,#fff))}.price-editor button{color:var(--accent)}
-.confirm-overlay{position:fixed;inset:0;background:#0008;z-index:10000;display:grid;place-items:center;padding:20px}.confirm-box{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);box-shadow:0 15px 50px #0005;border-radius:20px;padding:20px;width:min(100%,360px);display:grid;gap:12px}.confirm-box h3{margin:0}.confirm-actions{display:flex;justify-content:flex-end;gap:8px}.confirm-actions button{background:var(--panel);border-radius:10px}.confirm-actions .go{color:var(--accent);font-weight:700}
+.confirm-overlay{position:fixed;inset:0;background:#0008;z-index:10000;display:grid;place-items:center;padding:20px}.confirm-box{background:var(--ha-card-background,var(--card-background-color,#fff));color:var(--primary-text-color);box-shadow:0 15px 50px #0005;border-radius:20px;padding:20px;width:min(100%,360px);display:grid;gap:12px}.confirm-box h3{margin:0}.seat-choice{display:flex;align-items:center;gap:12px;padding:12px;border-radius:12px;background:var(--panel);text-align:left}.seat-choice span{flex:1}.seat-choice b{font-size:.85rem}.seat-choice:disabled{opacity:.55}.seat-choice ha-icon{--mdc-icon-size:24px}.confirm-actions{display:flex;justify-content:flex-end;gap:8px}.confirm-actions button{background:var(--panel);border-radius:10px}.confirm-actions .go{color:var(--accent);font-weight:700}
 .map-holder{overflow:hidden;border-radius:14px}.map-holder:empty{display:none}.map-holder>*{display:block}[hidden]{display:none!important}.info-grid:empty,.statusline:empty,.telemetry:empty,.foot:empty{display:none}ha-card{container-type:inline-size}
 @media(max-width:350px){.page{padding:12px 10px 10px}.head h2{font-size:1.35rem}.charge-info .tile{padding:6px 4px}.charge-info .tile b{font-size:.83rem}.badge{padding:5px;font-size:.68rem}}
 @media(prefers-reduced-motion:reduce){.track,.battery-fill,.target,.slot>div,.pager button span{transition:none!important}.central .shimmer{animation:none!important;display:none!important}}
@@ -232,12 +232,37 @@ export function createStudioCard(d){
   }
   set hass(v){this._hass=v;this.update();}
   go(page){
+    if(this.pageIndex!==Math.max(0,Math.min(1,page)))this.closeSeat();
     this.pageIndex=Math.max(0,Math.min(1,page));this.track.setAttribute("class","track");this.track.setAttribute("data-page",String(this.pageIndex));
     if(this.track.style){this.track.style.transform="";this.track.style.transition="";}
     flag(this.overview,"aria-hidden",this.pageIndex!==0);flag(this.controls,"aria-hidden",this.pageIndex!==1);
     // Inert prevents tabbing into off-screen controls, but preserves equal-height layout.
     this.overview.inert=this.pageIndex!==0;this.controls.inert=this.pageIndex!==1;
     this.dots.forEach((b,i)=>{flag(b,"aria-current",i===this.pageIndex);b.setAttribute("aria-label",this.t(i?"Controls":"Overview"));});
+  }
+  closeSeat(){if(!this.seatMenu)return;this.seatMenu=null;this.overlay.hidden=true;this.overlay.replaceChildren();this.confirmReturn?.focus?.();}
+  refreshSeat(){
+    if(!this.seatMenu)return;
+    for(const {control,button,value} of this.seatMenu.rows){
+      button.disabled=!available(state(this._hass,control.entity));
+      text(value,formatUltra(this._hass,control.display)??"—");
+    }
+  }
+  chooseSeat(marker){
+    this.closeSeat();
+    const box=mk("div","confirm-box");box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label",this.t(marker.label));
+    const rows=marker.seatControls.map((control,i)=>{
+      const button=action(this.t(i?"Ventilation":"Heating"),"seat-choice",()=>{const entity=control.entity;this.closeSeat();this.moreInfo(entity);});
+      const value=mk("b");button.append(icon(control.icon),mk("span",undefined,this.t(i?"Ventilation":"Heating")),value);
+      return {control,button,value};
+    });
+    const cancel=action(this.t("Cancel"),"",()=>this.closeSeat());cancel.textContent=this.t("Cancel");
+    box.append(mk("h3",undefined,this.t(marker.label)),...rows.map(r=>r.button),cancel);
+    box.addEventListener("keydown",e=>{
+      if(e.key==="Escape"){e.preventDefault();this.closeSeat();}
+      if(e.key==="Tab"){const list=[...rows.map(r=>r.button).filter(b=>!b.disabled),cancel],i=list.indexOf(this.shadowRoot.activeElement);e.preventDefault();list[(i+(e.shiftKey?-1:1)+list.length)%list.length]?.focus?.();}
+    });
+    this.seatMenu={rows};this.overlay.replaceChildren(box);this.overlay.hidden=false;this.refreshSeat();(rows.find(r=>!r.button.disabled)?.button??cancel).focus?.();
   }
   moreInfo(entity){if(entity&&available(state(this._hass,entity)))this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));}
   confirm(entity,label,secure){
@@ -284,7 +309,7 @@ export function createStudioCard(d){
     this.stage=mk("div","stage");this.top=makeImageFrame(elem,c.interior_image,group.name+" interior");
     this.markerNodes=[];
     for(const m of markerLayout(c,MARKERS)){
-      const button=action(this.t(m.label),"marker",()=>{this.confirmReturn=button;this.confirm(m.entity,m.label,m.secure);});
+      const button=action(this.t(m.label),"marker",()=>{this.confirmReturn=button;if(m.seatControls)this.chooseSeat(m);else this.confirm(m.entity,m.label,m.secure);});
       button.setAttribute("style","--x:"+m.x+"%;--y:"+m.y+"%");
       const value=mk("span");button.append(icon(m.icon),value);this.top.append(button);
       this.markerNodes.push({...m,button,value});
@@ -306,22 +331,33 @@ export function createStudioCard(d){
   update(){
     if(!this.config)return;
     const hass=this._hass,groups=ultraVehicles(hass,this.config),group=groups.find(g=>g.id===this.selected)??groups[0];
-    if(!group){this.buildKey=null;this.mapToken=null;this.cars.replaceChildren();this.controls.replaceChildren();this.extras.replaceChildren();this.overview.replaceChildren(mk("p","hint",this.t("Set up EV Analytics for at least one vehicle.")));return;}
+    if(!group){this.closeSeat();this.buildKey=null;this.mapToken=null;this.cars.replaceChildren();this.controls.replaceChildren();this.extras.replaceChildren();this.overview.replaceChildren(mk("p","hint",this.t("Set up EV Analytics for at least one vehicle.")));return;}
     this.selected=group.id;
     const c=studioSettings(this.config,group),ids=group.entities;
     const lang=hass?.locale?.language||hass?.language||"en";
     const key=JSON.stringify([group.id,group.name,group.settings,group.evcc,ids,groups.map(g=>[g.id,g.name]),lang]);
-    if(key!==this.buildKey){this.buildKey=key;this.build(group,groups);}
+    if(key!==this.buildKey){this.closeSeat();this.buildKey=key;this.build(group,groups);}
     const soc=percent(state(hass,ids.soc)),charge=resolveChargeDisplay(hass,group,soc);
     const attrs=hass?.states?.[ids.range]?.attributes??{};
     const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
     const stateModel=JSON.stringify([soc,charge,values,attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
     if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge);
-      for(const m of this.markerNodes){const a=state(hass,m.entity),b=state(hass,m.display),on=markerActive(m.id==="lock"&&available(b)?b:available(a)?a:b,m.id);
+      for(const m of this.markerNodes){
+        if(m.seatControls){
+          const [heat,vent]=m.seatControls,hs=state(hass,heat.entity),vs=state(hass,vent.entity);
+          const isOn=(s,id)=>markerActive(s&&{...s,entity_id:id},id);
+          const heating=isOn(hs,heat.entity),venting=isOn(vs,vent.entity),disabled=!available(hs)&&!available(vs);
+          m.button.setAttribute("class","marker"+(heating?" heat":"")+(heating||venting?" on":"")+(disabled?" unavailable":""));m.button.disabled=disabled;
+          m.button.title=this.t(m.label)+": "+this.t("Heating")+" "+(values[heat.display]??"—")+" · "+this.t("Ventilation")+" "+(values[vent.display]??"—");
+          text(m.value,disabled?"—":heating&&venting?this.t("Heating")+" / "+this.t("Ventilation"):heating?this.t("Heating"):venting?this.t("Ventilation"):available(hs)&&available(vs)?this.t("Off"):"—");
+          continue;
+        }
+        const a=state(hass,m.entity),b=state(hass,m.display),on=markerActive(m.id==="lock"&&available(b)?b:available(a)?a:b,m.id);
         m.button.setAttribute("class","marker "+m.type+(on?" on":"")+(!available(a)?" unavailable":""));m.button.disabled=!available(a);
         m.button.title=this.t(m.label)+": "+(values[m.display]??"—");text(m.value,values[m.display]??"—");
       }
     }
+    this.refreshSeat();
     for(const child of this.childCards)child.hass=hass;
     this.updateAnalytics(group,c,ids,values,attrs);
   }
