@@ -5,7 +5,7 @@ import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC, OUTDOOR_TEMP, RANGE_LEARNING, LOCATION,
-    EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY,
+    EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
 from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
@@ -64,7 +64,10 @@ CALIBRATION = {
     vol.Required(FALLBACK, default=304): numeric(150, 500, 1, "km"),
     vol.Required(RANGE_LEARNING, default=True): selector.BooleanSelector(),
     vol.Optional(HOME_PRICE): numeric(0, 10, .001, "currency/kWh"),
+    vol.Optional(HOME_PRICE_ENTITY): entity("sensor","input_number","number"),
     vol.Optional(OTHER_PRICE): numeric(0, 10, .001, "currency/kWh"),
+    vol.Optional(OTHER_PRICE_ENTITY): entity("sensor","input_number","number"),
+    vol.Optional(OPENING_PRICE): numeric(0, 10, .001, "currency/stored kWh"),
     vol.Optional(DRIVING_PRICE): numeric(0, 10, .001, "currency/kWh"),
     vol.Required(CHARGE_EFFICIENCY, default=90): numeric(50, 100, 1, "%"),
 }

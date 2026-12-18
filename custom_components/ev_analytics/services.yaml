@@ -31,7 +31,7 @@ mark_charge:
 
 set_record_price:
   name: Set a saved trip or non-EVCC charging price
-  description: Edit one saved record's estimated electricity cost without changing distance, energy or range learning. Use the record ID from the history sensor or the dashboard editor.
+  description: Edit one saved record's estimated electricity cost without changing distance, energy or range learning. Editing a charge explicitly replays subsequent retained battery-cost allocations; editing a trip changes only its replacement-cost estimate. Use the record ID from the history sensor or the dashboard editor.
   fields:
     entry_id:
       name: Vehicle
@@ -58,6 +58,26 @@ set_record_price:
           mode: box
     price_per_kwh:
       name: Electricity price per grid kWh
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 10
+          step: 0.001
+          mode: box
+
+set_opening_price:
+  name: Set opening battery price
+  description: Explicitly correct the price of the energy already stored at ledger initialization. Replays retained allocations; unavailable when the opening balance is outside the retained history.
+  fields:
+    entry_id:
+      name: Vehicle
+      required: true
+      selector:
+        config_entry:
+          integration: ev_analytics
+    price_per_kwh:
+      name: Price per stored (battery) kWh
       required: true
       selector:
         number:

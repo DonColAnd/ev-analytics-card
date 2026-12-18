@@ -108,7 +108,7 @@ const DE={
  "Remaining":"Restzeit","Finish":"Ladeende","Cost so far":"Bisherige Kosten","PV share":"PV-Anteil","Swipe for overview":"Zur Übersicht wischen",
  "Tap a control to open its Home Assistant dialog":"Antippen öffnet die HA-Steuerung","Range forecast":"Reichweitenprognose","Why this range?":"Warum diese Reichweite?",
  "Charging analytics":"Ladeanalyse","Charging history":"Ladehistorie","No charging event recorded yet.":"Noch kein Ladevorgang erfasst.",
- "Estimated cost":"Geschätzte Kosten","EVCC reported cost":"EVCC gemeldete Kosten","Observed grid energy":"Beobachtete Ladeenergie",
+ "Estimated cost":"Geschätzte Kosten","Cost used for allocation":"Für Zuordnung verwendete Kosten","EVCC reported cost":"EVCC gemeldete Kosten","Observed grid energy":"Beobachtete Ladeenergie",
  "Battery gain":"Akku-Energiezuwachs","Estimated grid energy":"Geschätzte Ladeenergie","Confirm control":"Steuerung bestätigen",
  "Open control":"Steuerung öffnen","Cancel":"Abbrechen","Unavailable":"Nicht verfügbar","Set up EV Analytics for at least one vehicle.":"Richte EV Analytics für mindestens ein Fahrzeug ein.",
  "Your driving history at similar temperatures":"Deine Fahrthistorie bei ähnlichen Temperaturen","Your driving history":"Deine Fahrthistorie","Consumption since the last recognised charge":"Verbrauch seit der letzten erkannten Ladung","Configured starting value (not learned yet)":"Konfigurierter Startwert (noch nicht gelernt)",
@@ -310,7 +310,7 @@ export function createStudioCard(d){
     this.go(this.pageIndex);this.modelKey=null;this.extrasKey=null;this.childCards=[];this.mapToken=null;this.mapCard=null;this.mapKey=null;
     this.extras.replaceChildren();
     if(!c.hide_analytics){
-      for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,cost:ids.trip_cost,duration:ids.trip_duration,trip_history:ids.trip_history}],
+      for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,cost:ids.trip_cost,duration:ids.trip_duration,allocated_cost:ids.ledger_last_trip_cost,allocated_cost_per_km:ids.ledger_last_trip_cost_per_km,ledger_avg_cost:ids.ledger_avg_cost_per_100km,ledger_price:ids.ledger_price_per_kwh,ledger_value:ids.ledger_battery_value,ledger_price_coverage:ids.ledger_price_coverage,ledger_distance_coverage:ids.ledger_trip_coverage,trip_history:ids.trip_history}],
           ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]){
         const child=document.createElement(tag);child.setConfig(cfg);this.childCards.push(child);this.extras.append(child);
       }
@@ -377,7 +377,7 @@ export function createStudioCard(d){
       if(attrs.charge_reference_source)this.rangeDetails.append(mk("p","hint","Charge reference: "+this.t(chargeSource(attrs.charge_reference_source))));
       this.rangePanel.replaceChildren(mk("h3",undefined,this.t("Range forecast")),rangeGrid);
       if(!c.hide_range_explanation)this.rangePanel.append(this.rangeDetails);
-      const cg=mk("div","info-grid");for(const [label,id] of [["Battery gain",ids.last_charge_stored],["Observed grid energy",ids.last_charge_grid],["Estimated cost",ids.last_charge_cost],["EVCC reported cost",ids.last_charge_evcc_reported_cost]])if(id)cg.append(this.tile(label,v[id]??"—"));
+      const cg=mk("div","info-grid");for(const [label,id] of [["Battery gain",ids.last_charge_stored],["Observed grid energy",ids.last_charge_grid],["Estimated cost",ids.last_charge_cost],["EVCC reported cost",ids.last_charge_evcc_reported_cost],["Cost used for allocation",ids.ledger_last_charge_cost]])if(id)cg.append(this.tile(label,v[id]??"—"));
       this.chargeDetails=mk("details");this.chargeDetails.open=!!oldCharge;this.chargeDetails.append(mk("summary",undefined,this.t("Charging history")));
       const journal=mk("div","journal");const list=Array.isArray(charges)?charges.slice(-12).reverse():[];
       for(const r of list){

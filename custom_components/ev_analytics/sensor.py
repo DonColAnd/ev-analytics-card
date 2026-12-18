@@ -24,6 +24,23 @@ SENSORS = {
     "last_charge_evcc_reported_rate": ("Last reported EVCC average price", None, None, None),
     "last_charge_cost": ("Last observed charge cost estimate", None, None, None),
     "last_charge_observed_cost": ("Last observed charge EVCC cost", None, None, None),
+    "ledger_battery_kwh": ("Accounted battery energy", "kWh", SensorDeviceClass.ENERGY, None),
+    "ledger_battery_value": ("Estimated battery energy value", None, None, None),
+    "ledger_known_value": ("Known battery energy value", None, None, None),
+    "ledger_price_per_kwh": ("Weighted battery energy price", None, None, None),
+    "ledger_price_coverage": ("Battery price coverage", PERCENTAGE, None, None),
+    "ledger_last_trip_cost": ("Last trip allocated energy cost", None, None, None),
+    "ledger_last_trip_cost_per_km": ("Last trip allocated cost per km", None, None, None),
+    "ledger_last_trip_cost_per_100km": ("Last trip allocated cost per 100 km", None, None, None),
+    "ledger_last_trip_coverage": ("Last trip price coverage", PERCENTAGE, None, None),
+    "ledger_avg_cost_per_km": ("Average allocated cost per km", None, None, None),
+    "ledger_avg_cost_per_100km": ("Average allocated cost per 100 km", None, None, None),
+    "ledger_total_cost": ("Total allocated driving cost", None, None, None),
+    "ledger_costed_distance": ("Fully priced trip distance", "km", SensorDeviceClass.DISTANCE, None),
+    "ledger_total_distance": ("Cost ledger trip distance", "km", SensorDeviceClass.DISTANCE, None),
+    "ledger_trip_coverage": ("Cost ledger distance coverage", PERCENTAGE, None, None),
+    "ledger_last_charge_cost": ("Last charging cost used for allocation", None, None, None),
+    "ledger_unallocated_cost": ("Estimated unallocated battery energy cost", None, None, None),
     "trip_duration": ("Last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, SensorStateClass.MEASUREMENT),
     "driving_energy": ("Estimated driving energy total", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
 }
@@ -60,6 +77,16 @@ class EVSensor(SensorEntity):
 
     @property
     def native_unit_of_measurement(self):
+        if self.key.startswith("ledger_"):
+            currency=self.runtime.values.get("ledger_currency") or self.runtime.hass.config.currency
+            if self.key.endswith("cost_per_100km"):
+                return currency+"/100 km"
+            if self.key.endswith("cost_per_km"):
+                return currency+"/km"
+            if self.key=="ledger_price_per_kwh":
+                return currency+"/kWh"
+            if self.key in ("ledger_battery_value","ledger_known_value","ledger_last_trip_cost","ledger_total_cost","ledger_last_charge_cost","ledger_unallocated_cost"):
+                return currency
         if self.key == "last_charge_evcc_reported_rate":
             return (self.runtime.values.get("last_charge_currency") or self.runtime.hass.config.currency)+"/kWh"
         if self.key in ("trip_cost","last_charge_cost","last_charge_observed_cost","last_charge_evcc_reported_cost"):
@@ -107,6 +134,12 @@ class EVSensor(SensorEntity):
             attrs["trips"] = v.get("trips", [])
         if self.key == "charge_history":
             attrs["charges"] = v.get("charges", [])
+        if self.key.startswith("ledger_"):
+            attrs["method"]="weighted_average_stored_energy_estimate"
+            attrs["ledger_since"]=v.get("ledger_since")
+            attrs["currency"]=v.get("ledger_currency")
+            if self.key=="ledger_last_charge_cost":
+                attrs["cost_source"]=v.get("ledger_last_charge_source")
         if self.key == "polling_profile":
             for k in ("poll_target_telemetry", "poll_target_gps", "poll_phone_connected"):
                 attrs[k] = v.get(k)

@@ -15,9 +15,10 @@ import voluptuous as vol
 from .const import (
     CAPACITY, CHARGING, DOMAIN, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VALUE, EVCC_VEHICLE,
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SIGNALS, SOC, OUTDOOR_TEMP, RANGE_LEARNING,
-    EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY,
+    EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
 from .tracker import Tracker, valid
+from . import cost_ledger
 from .range_learning import RangeLearner, outside_celsius
 from .polling import PollingController
 from .polling_policy import POLL_ENABLED, POLL_MODE
@@ -97,6 +98,24 @@ class Runtime:
             return None,None
         return (value,state.last_updated.timestamp()) if valid(value,-1000000,1000000) else (None,None)
 
+    def tariff_price(self, entity_key, fixed_key):
+        if not self.data.get(entity_key):
+            return self.data.get(fixed_key)
+        state=self.state(entity_key)
+        if state is None:
+            return None
+        currency=self.hass.config.currency
+        symbol={"EUR":"€","USD":"$","GBP":"£"}.get(currency)
+        units={currency+"/kWh"} | ({symbol+"/kWh"} if symbol else set())
+        unit=state.attributes.get("unit_of_measurement")
+        if unit not in units and not (unit is None and state.entity_id.split(".")[0] in ("input_number","number")):
+            return None
+        try:
+            value=float(state.state)
+        except (ValueError,TypeError):
+            return None
+        return value if valid(value,-10,10) else None
+
     def snapshot(self):
         return {"source_odometer": self.data[ODOMETER], "source_soc": self.data[SOC],
                 "source_ignition": self.data[IGNITION], "data": asdict(self.tracker),
@@ -123,8 +142,9 @@ class Runtime:
             charging=charging,
             wall_charging=wall_charging, wall_connected=self.switch(EVCC_CONNECTED),
             plug=self.switch(PLUG), wall_for_vehicle=wall_for_vehicle,
-            grid_total=self.grid_total(), home_price=self.data.get(HOME_PRICE),
-            other_price=self.data.get(OTHER_PRICE), driving_price=self.data.get(DRIVING_PRICE),
+            grid_total=self.grid_total(), home_price=self.tariff_price(HOME_PRICE_ENTITY,HOME_PRICE),
+            other_price=self.tariff_price(OTHER_PRICE_ENTITY,OTHER_PRICE), driving_price=self.data.get(DRIVING_PRICE),
+            opening_rate=self.data.get(OPENING_PRICE),
             efficiency=self.data.get(CHARGE_EFFICIENCY,90)/100,
             currency=self.hass.config.currency, session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
         )
@@ -136,7 +156,15 @@ class Runtime:
         if values["range"] is not None and estimate is not None:
             values["range"] = round(estimate * soc / 100)
         odo_state, soc_state = self.state(ODOMETER), self.state(SOC)
-        values.update(trip_history=len(self.learner.trips), trips=self.learner.trips,
+        allocations=cost_ledger.trip_results(self.tracker.ledger)
+        trips=[]
+        for trip in self.learner.trips:
+            a=allocations.get(trip.get("record_id"))
+            trips.append({**trip, **({"allocated_cost":round(a["cost"],2) if a["cost"] is not None else None,
+                                      "allocated_cost_per_km":round(a["cost_per_km"],4) if a["cost_per_km"] is not None else None,
+                                      "allocated_coverage":round(a["coverage"]*100,1) if a["coverage"] is not None else None,
+                                      "allocated_currency":self.tracker.ledger["currency"]} if a else {})})
+        values.update(trip_history=len(trips), trips=trips,
                       odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
                       soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
                       soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
@@ -161,7 +189,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False),
         StaticPathConfig("/ev_analytics/studio-card.js", str(Path(__file__).parent / "studio-card.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.1")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.2")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -219,6 +247,21 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         vol.Required("entry_id"):str,
         vol.Required("record_type"):vol.In(("charge","trip")),
         vol.Required("record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
+        vol.Required("price_per_kwh"):vol.All(vol.Coerce(float),vol.Range(min=0,max=10)),
+    }))
+    async def set_opening_price(call):
+        runtime=hass.data[DOMAIN].get(call.data["entry_id"])
+        if runtime is None:
+            raise HomeAssistantError("Select an EV Analytics vehicle.")
+        try:
+            cost_ledger.set_opening_rate(runtime.tracker.ledger,call.data["price_per_kwh"],hass.config.currency)
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        runtime.refresh()
+        await runtime.store.async_save(runtime.snapshot())
+
+    hass.services.async_register(DOMAIN,"set_opening_price",set_opening_price,schema=vol.Schema({
+        vol.Required("entry_id"):str,
         vol.Required("price_per_kwh"):vol.All(vol.Coerce(float),vol.Range(min=0,max=10)),
     }))
     return True

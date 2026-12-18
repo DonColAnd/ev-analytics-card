@@ -450,3 +450,13 @@ test("Ultra does not replace a touch target during a live HA refresh",()=>{
   card.panel.listeners.touchmove(e(155,102));card.panel.listeners.touchend(e(90,103));
   assert.equal(card.pageIndex,1);card.go(0);assert.match(text(card.panel),/65 %/);
 });
+
+test("Trip card distinguishes historical allocated cost from replacement estimate and preserves unknown coverage",()=>{
+  const C=registry.get("ev-trip-analytics"),card=new C();
+  const data={...hass,states:{...hass.states,"sensor.alloc":state("7.6","EUR"),"sensor.perkm":state("0.076","EUR/km"),
+    "sensor.estimated":state("10","EUR"),"sensor.coverage":state("70","%"),
+    "sensor.log":{state:"2",attributes:{trips:[{record_id:1,end:1797500000,km:100,kwh:20,cost:10,currency:"EUR",allocated_cost:7.6,allocated_cost_per_km:.076,allocated_currency:"EUR",allocated_coverage:100},{record_id:2,end:1797490000,km:30,kwh:8,allocated_cost:null,allocated_coverage:70,allocated_currency:"EUR"}]}}}};
+  card.setConfig({cost:"sensor.estimated",allocated_cost:"sensor.alloc",allocated_cost_per_km:"sensor.perkm",ledger_price_coverage:"sensor.coverage",trip_history:"sensor.log"});card.hass=data;
+  assert.match(text(card.list),/7.6 EUR/);assert.match(text(card.list),/0.076 EUR\/km/);assert.match(text(card.list),/10 EUR/);assert.match(text(card.list),/70 %/);
+  assert.match(text(card.detailContent),/Allocated cost/);assert.match(text(card.detailContent),/70% priced/);
+});

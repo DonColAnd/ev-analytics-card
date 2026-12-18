@@ -318,6 +318,52 @@ async def main():
             assert not any("latitude" in c or "longitude" in c for c in runtime.values["charges"])
             print("HA runtime: non-EVCC SOC charging, matched EVCC metering and tariff estimates, trip consumption/cost, EVCC reported costs, retrospective price actions and history persistence verified.")
 
+            # Independent cost-ledger vehicle: new tariff applies to only future
+            # observed increments, followed by an allocated-cost trip.
+            hass.states.async_set("sensor.ledger_odo","1000",{"unit_of_measurement":"km"})
+            hass.states.async_set("sensor.ledger_soc","40",{"unit_of_measurement":"%"})
+            hass.states.async_set("binary_sensor.ledger_ready","off")
+            hass.states.async_set("binary_sensor.ledger_charging","off")
+            hass.states.async_set("input_number.ledger_price","0.5",{"unit_of_measurement":hass.config.currency+"/kWh"})
+            fid=(await flow.async_init(DOMAIN,context={"source":"user"}))["flow_id"]
+            await flow.async_configure(fid,{"name":"Ledger test EV","odometer":"sensor.ledger_odo","soc":"sensor.ledger_soc","ignition":"binary_sensor.ledger_ready"})
+            res=await flow.async_configure(fid,{"charging":"binary_sensor.ledger_charging"})
+            assert res["step_id"]=="calibration"
+            res=await flow.async_configure(fid,{"capacity":100,"fallback":304,"opening_price":.5,"other_price_entity":"input_number.ledger_price","charge_efficiency":100})
+            assert res["step_id"]=="dashboard"
+            res=await flow.async_configure(fid,{})
+            ledger_entry=res["result"]
+            await hass.async_block_till_done()
+            lr=ledger_entry.runtime_data
+            assert lr.values["ledger_price_per_kwh"]==.5,lr.values
+            hass.states.async_set("binary_sensor.ledger_charging","on")
+            await ready(lambda:lr.tracker.charge_session is not None)
+            hass.states.async_set("sensor.ledger_soc","60",{"unit_of_measurement":"%"})
+            await ready(lambda:lr.tracker.charge_session["end_soc"]==60)
+            hass.states.async_set("input_number.ledger_price","0.3",{"unit_of_measurement":hass.config.currency+"/kWh"})
+            await ready(lambda:lr.tracker.charge_session["tariff_rate"]==.3)
+            hass.states.async_set("sensor.ledger_soc","100",{"unit_of_measurement":"%"})
+            await ready(lambda:lr.values["ledger_price_per_kwh"]==.42)
+            hass.states.async_set("binary_sensor.ledger_charging","off")
+            hass.states.async_set("binary_sensor.ledger_ready","on")
+            await ready(lambda:lr.tracker.trip_start_at is not None)
+            hass.states.async_set("sensor.ledger_odo","1100",{"unit_of_measurement":"km"})
+            hass.states.async_set("sensor.ledger_soc","80",{"unit_of_measurement":"%"})
+            hass.states.async_set("binary_sensor.ledger_ready","off")
+            await ready(lambda:lr.tracker.off_since is not None)
+            lr.tracker.off_since-=310
+            lr.refresh()
+            assert lr.values["ledger_last_trip_cost"]==8.4,lr.values
+            assert lr.values["ledger_last_trip_cost_per_100km"]==8.4
+            lr.learner.pending["until"]=0
+            lr.refresh()
+            assert lr.values["trips"][-1]["allocated_cost"]==8.4
+            await hass.config_entries.async_reload(ledger_entry.entry_id)
+            await hass.async_block_till_done()
+            lr=hass.config_entries.async_get_entry(ledger_entry.entry_id).runtime_data
+            assert lr.values["ledger_last_trip_cost"]==8.4
+            print("HA runtime: weighted ledger, live tariff selector and state events, trip values and persistence verified.")
+
         finally:
             await hass.async_stop(force=True)
 

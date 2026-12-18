@@ -2,10 +2,14 @@ import importlib.util
 from dataclasses import asdict
 from pathlib import Path
 import sys
+from types import ModuleType
 import unittest
 
 path = Path(__file__).parents[1] / "custom_components/ev_analytics/tracker.py"
-spec = importlib.util.spec_from_file_location("ev_tracker_under_test", path)
+package=ModuleType("ev_tracker_test_package")
+package.__path__=[str(path.parent)]
+sys.modules[package.__name__]=package
+spec = importlib.util.spec_from_file_location(package.__name__+".tracker", path)
 tracker = importlib.util.module_from_spec(spec)
 sys.modules[spec.name] = tracker
 spec.loader.exec_module(tracker)

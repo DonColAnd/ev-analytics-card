@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.1";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.2";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -6,7 +6,7 @@ const DEFINITIONS = {
   },
   trip: {
     tag: "ev-trip-analytics", title: "Trip Analytics", description: "Distance, energy, efficiency, and estimated energy cost",
-    fields: { distance: "Distance", energy: "Energy used", consumption: "Consumption", duration: "Duration", cost: "Estimated trip replacement cost", trip_history: "Trip log sensor (optional)" },
+    fields: { distance: "Distance", energy: "Energy used", consumption: "Consumption", duration: "Duration", cost: "Estimated trip replacement cost", allocated_cost:"Last trip allocated energy cost", allocated_cost_per_km:"Last trip allocated cost per km", ledger_avg_cost:"Average allocated cost per 100 km", ledger_price:"Weighted battery energy price", ledger_value:"Current battery energy value", ledger_price_coverage:"Battery price coverage", ledger_distance_coverage:"Fully priced distance coverage", trip_history: "Trip log sensor (optional)" },
   },
   energy: {
     tag: "ev-energy-statistics", title: "Energy Statistics", description: "Driving energy by day, week, or month",
@@ -18,7 +18,7 @@ const energyFactors = { Wh: 0.001, kWh: 1, MWh: 1000 };
 const distanceFactors = { m: 0.001, km: 1, mi: 1.609344 };
 const AUTO = {
   vehicle: { soc: "soc", range: "range", odometer: "odometer" },
-  trip: { distance: "trip_distance", energy: "trip_energy", consumption: "trip_consumption", duration: "trip_duration", cost: "trip_cost", trip_history: "trip_history" },
+  trip: { distance: "trip_distance", energy: "trip_energy", consumption: "trip_consumption", duration: "trip_duration", cost: "trip_cost", allocated_cost:"ledger_last_trip_cost", allocated_cost_per_km:"ledger_last_trip_cost_per_km", ledger_avg_cost:"ledger_avg_cost_per_100km", ledger_price:"ledger_price_per_kwh", ledger_value:"ledger_battery_value", ledger_price_coverage:"ledger_price_coverage", ledger_distance_coverage:"ledger_trip_coverage", trip_history: "trip_history" },
   energy: { driving_energy_total: "driving_energy", trip_history: "trip_history" },
 };
 export function autoEntities(hass, kind) {
@@ -49,6 +49,11 @@ function read(hass, entity) {
   const unit = typeof state?.attributes?.unit_of_measurement === "string"
     ? state.attributes.unit_of_measurement.trim() : "";
   return { value: value !== null && value >= 0 ? value : null, unit };
+}
+
+function readSigned(hass,entity){
+  const state=entity&&hass?.states?.[entity];
+  return {value:numberOf(state?.state),unit:typeof state?.attributes?.unit_of_measurement==="string"?state.attributes.unit_of_measurement:""};
 }
 
 function normalized({ value, unit }, factors) {
@@ -131,6 +136,7 @@ export function readTripHistory(hass, entity) {
       min: minutes !== null && minutes >= 0 ? minutes : null,
       kwh: kwh !== null && kwh > 0 ? kwh : null,
       temp: temp !== null && temp >= -60 && temp <= 65 ? temp : null,
+      allocatedCost:numberOf(trip?.allocated_cost), allocatedPerKm:numberOf(trip?.allocated_cost_per_km), allocatedCoverage:numberOf(trip?.allocated_coverage), allocatedCurrency:typeof trip?.allocated_currency==="string"?trip.allocated_currency:null,
       cost: numberOf(trip?.cost), price: numberOf(trip?.price_per_kwh), priceSource: trip?.price_source, currency: typeof trip?.currency==="string" ? trip.currency : null,
     };
   }).filter(Boolean).sort((a,b) => b.end - a.end);
@@ -355,6 +361,8 @@ class AnalyticsCard extends HTMLElement {
       if (c.duration) add("Duration", trip.duration);
       if (c.price_per_kwh !== undefined) add("Estimated energy cost", trip.cost);
       else if (c.cost) add("Estimated replacement cost",read(hass,c.cost));
+      for(const [key,label] of [["allocated_cost","Allocated trip cost"],["allocated_cost_per_km","Allocated cost/km"],["ledger_avg_cost","Average allocated cost/100 km"],["ledger_price","Weighted battery price"],["ledger_value","Battery energy value"],["ledger_price_coverage","Battery price coverage"],["ledger_distance_coverage","Fully priced distance coverage"]])
+        if(c[key])add(label,readSigned(hass,c[key]));
     } else {
       if (c.period_energy) add("Period energy", read(hass, c.period_energy));
       if (!c.driving_energy_total) message = "Select a cumulative driving-energy sensor to show the chart.";
@@ -382,7 +390,8 @@ class AnalyticsCard extends HTMLElement {
     this.lastRender = key;
     this.list.replaceChildren(...metrics.map(([label, m]) => {
       const item = elem("div", undefined, "metric");
-      const value = m.value === null ? "—" : [format.format(m.value), m.unit].filter(Boolean).join(" ");
+      const precise=/\/(?:km|kWh)$/.test(m.unit)&&Number.isFinite(m.value);
+      const value = m.value === null ? "—" : [precise?new Intl.NumberFormat(format.resolvedOptions().locale,{maximumFractionDigits:4}).format(m.value):format.format(m.value), m.unit].filter(Boolean).join(" ");
       item.append(elem("div", label, "label"), elem("div", value, "value"));
       return item;
     }));
@@ -438,10 +447,12 @@ class AnalyticsCard extends HTMLElement {
         this.detailContent.replaceChildren(elem("p","No completed trips saved yet. New trips appear after the late odometer correction window.","hint"));
         return;
       }
+      const showAllocated=!!config.allocated_cost||trips.some(t=>t.allocatedCurrency);
       const rows = trips.slice(0,12).map(t => [
         dateText(t.end,lang,tz) ?? "—", addUnit(t.km,"km"), addUnit(t.min,"min"), addUnit(t.temp,"°C"),
         t.kwh === null ? "—" : format.format(t.kwh/t.km*100),
-        t.cost===null?"—":format.format(t.cost)+" "+(t.currency??"")+(t.priceSource==="manual"?" (manual)":"")
+        t.cost===null?"—":format.format(t.cost)+" "+(t.currency??"")+(t.priceSource==="manual"?" (manual)":""),
+        ...(showAllocated?[t.allocatedCost===null?"—"+(t.allocatedCoverage!==null?" ("+format.format(t.allocatedCoverage)+"% priced)":""):format.format(t.allocatedCost)+" "+(t.allocatedCurrency??"")+(t.allocatedPerKm!==null?" · "+new Intl.NumberFormat(lang,{maximumFractionDigits:4}).format(t.allocatedPerKm)+" /km":"")]:[])
       ]);
       const edit=elem("details");edit.open=!!this.priceEditDetails?.open;this.priceEditDetails=edit;edit.append(elem("summary","Edit trip electricity prices"));
       const hass=this._hass, vehicle=hass?.states?.[config.trip_history]?.attributes?.ev_analytics_vehicle;
@@ -455,8 +466,9 @@ class AnalyticsCard extends HTMLElement {
         edit.append(row);editable++;
       }
       this.detailContent.replaceChildren(
-        this.makeTable(["Ended","Distance","Duration","Outdoor","Est. kWh/100 km","Est. cost"],rows),
+        this.makeTable(["Ended","Distance","Duration","Outdoor","Est. kWh/100 km","Replacement cost",...(showAllocated?["Allocated cost"]:[])],rows),
         ...(editable?[edit]:[]),
+        ...(showAllocated?[elem("p","Allocated cost uses the historic weighted battery energy price. Unknown energy stays unpriced. A later manual charge correction can revise retained allocations; changing a current tariff cannot. Replacement cost is a separate estimate.","hint")]:[]),
         elem("p",trips.length > 12 ? "Showing the latest 12 trips. The local log keeps up to 40; no location or route is recorded."
           : "Energy is estimated from battery percentage; a dash means insufficient data. No location or route is recorded.","hint"),
       );
@@ -858,7 +870,7 @@ class UltraCard extends HTMLElement {
     const panelKey=JSON.stringify([group.id,this.pageIndex,settings,ids,this.config.hide_range_explanation]);
     if(this.pageIndex===2){
       if(this.contentKey!==panelKey){this.contentKey=panelKey;this.childrenCards=[];
-        for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,duration:ids.trip_duration,cost:ids.trip_cost,trip_history:ids.trip_history}],
+        for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,duration:ids.trip_duration,cost:ids.trip_cost,allocated_cost:ids.ledger_last_trip_cost,allocated_cost_per_km:ids.ledger_last_trip_cost_per_km,ledger_avg_cost:ids.ledger_avg_cost_per_100km,ledger_price:ids.ledger_price_per_kwh,ledger_value:ids.ledger_battery_value,ledger_price_coverage:ids.ledger_price_coverage,ledger_distance_coverage:ids.ledger_trip_coverage,trip_history:ids.trip_history}],
           ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]) {
           const card=document.createElement(tag);card.setConfig(cfg);this.childrenCards.push(card);
         }

@@ -1,6 +1,7 @@
 """Pure, persisted EV trip, charge and range logic."""
 from dataclasses import dataclass, field, fields
 from math import isfinite
+from . import cost_ledger as ledger
 
 RANGE_MIN = 150.0
 RANGE_MAX = 500.0
@@ -55,6 +56,7 @@ class Tracker:
     charge_history: list = field(default_factory=list)
     ref_source: str | None = None
     ref_at: float | None = None
+    ledger: dict = field(default_factory=dict)
 
     @classmethod
     def from_store(cls, data, fallback_km, capacity_kwh):
@@ -97,7 +99,7 @@ class Tracker:
         cost = estimated_grid * session["price"] if estimated_grid is not None and session["price"] is not None else None
         if stored is None and meter is None and not session.get("evcc_reported_cost"):
             return None
-        return {"record_id": session["record_id"], "start": session["start"], "end": session["end"], "km": session["km"],
+        return {"record_id": session["record_id"], "start": session["start"], "start_exact":session.get("start_exact",session["start"]), "end": session["end"], "km": session["km"],
                 "source": session["source"], "status": session["status"],
                 "start_soc": session["start_soc"], "end_soc": session["end_soc"],
                 "stored_kwh": round(stored, 3) if stored is not None else None,
@@ -107,9 +109,11 @@ class Tracker:
                 "observed_cost": round(meter*session["price"],2) if meter is not None and session["price"] is not None else None,
                 "currency": session["currency"], "price_per_kwh": session["price"],
                 "price_source": session.get("price_source","configured" if session["price"] is not None else None),
-                "efficiency": session["efficiency"],
+                "efficiency": session["efficiency"], "capacity_kwh":session["capacity"],
                 "evcc_reported_cost": session.get("evcc_reported_cost"),
-                "evcc_reported_rate": session.get("evcc_reported_rate")}
+                "evcc_reported_rate": session.get("evcc_reported_rate"),
+                "tariff_cost":session.get("tariff_cost") if session.get("tariff_known") else None,
+                "tariff_method":("observed" if session.get("tariff_known") else "unpriced") if "tariff_known" in session else None}
 
     def _finish_charge(self):
         if self.charge_session is not None:
@@ -117,16 +121,39 @@ class Tracker:
             record = self._record(self.charge_session)
             if record:
                 self.charge_history = (self.charge_history + [record])[-MAX_CHARGES:]
+                ledger.post_charge(self.ledger,record,self.charge_session["capacity"])
             self.charge_session = None
 
     def _open_charge(self, now, km, baseline, source, meter, price, efficiency, currency):
         self.charge_seq=max(round(now*1000),self.charge_seq+1)
         self.charge_session = {"record_id":self.charge_seq,"start": round(now), "end": round(now), "km": km,
-            "source": source, "status": "observed", "start_soc": baseline, "end_soc": baseline,
+            "source": source, "status": "observed", "start_soc": baseline, "end_soc": baseline, "start_exact":now,
+            "tariff_soc":baseline,"tariff_rate":price,"tariff_cost":0.0,"tariff_known":True,
             "meter_last": meter if source == "evcc" else None, "meter_good": source == "evcc" and meter is not None,
             "meter_delta": 0.0, "capacity": self.capacity_kwh, "efficiency": efficiency,
             "price": price, "currency": currency, "wall_unplugged": False, "plug_unplugged": False,
             "cost_capture_after": now, "price_source": "configured" if price is not None else None}
+
+    def _accrue_tariff(self, session, soc, rate, currency):
+        """Estimate interval charge cost using the price held before the observation.
+        An observed SOC jump is not a precise billing meter; EVCC total wins.
+        """
+        if "tariff_soc" not in session:
+            session.update(tariff_soc=session.get("start_soc"),tariff_rate=session.get("price"),
+                           tariff_cost=0.0,tariff_known=True)
+        last=session["tariff_soc"]
+        if soc is not None:
+            if last is None:
+                session["tariff_soc"]=soc
+            elif soc>last:
+                previous=session.get("tariff_rate")
+                efficiency=session.get("efficiency")
+                if not valid(previous,-10,10) or not valid(efficiency,.5,1) or session.get("currency")!=currency:
+                    session["tariff_known"]=False
+                elif session["tariff_known"]:
+                    session["tariff_cost"]+=(soc-last)*session["capacity"]/100/efficiency*previous
+                session["tariff_soc"]=soc
+        session["tariff_rate"]=rate
 
     def _observe_charge(self, *, now, km, soc, ignition, phone, charging, wall_charging,
                         wall_connected, plug, wall_for_vehicle, meter, home_price, other_price, efficiency, currency,
@@ -148,6 +175,7 @@ class Tracker:
                                   other_price, efficiency, currency)
                 active = self.charge_session
             if active["end_soc"] is not None and soc > active["end_soc"]:
+                self._accrue_tariff(active,soc,other_price if active["source"]!="evcc" else home_price,currency)
                 active["end_soc"], active["end"] = soc, round(now)
                 self.ref_km, self.ref_soc = active["km"], soc
                 self.ref_source, self.ref_at = active["source"], active["end"]
@@ -208,6 +236,9 @@ class Tracker:
         if explicit_home and active["source"] != "evcc":
             # SOC was detected before EVCC reported the car. Meter coverage begins only now.
             active.update(source="evcc", meter_last=meter, meter_good=meter is not None, meter_delta=0.0, cost_capture_after=now)
+            if active.get("tariff_soc") != active.get("start_soc"):
+                active["tariff_known"]=False
+            active["tariff_rate"]=home_price
             if active.get("price_source") != "manual":
                 active.update(price=home_price, price_source="configured" if home_price is not None else None)
         if active["source"] == "evcc":
@@ -246,6 +277,7 @@ class Tracker:
             self.park_km = km
             if active["end_soc"] is not None and active["start_soc"] is not None and active["end_soc"] > active["start_soc"]:
                 self.ref_km = km
+        self._accrue_tariff(active,soc,home_price if active["source"]=="evcc" else other_price,currency)
         if soc is not None:
             if active["start_soc"] is None:
                 active["start_soc"] = active["end_soc"] = soc
@@ -261,15 +293,17 @@ class Tracker:
                 wall_charging=None, wall_connected=None, plug=None,
                 wall_for_vehicle=False, grid_total=None, home_price=None,
                 other_price=None, driving_price=None, efficiency=.9, currency="EUR",
-                session_cost=None, session_rate=None, cost_at=None, rate_at=None):
+                session_cost=None, session_rate=None, cost_at=None, rate_at=None, opening_rate=None):
         if not valid(km):
             km = None
         if not valid(soc, 0, 100):
             soc = None
+        if not self.ledger and soc is not None:
+            self.ledger=ledger.new_ledger(now,soc,self.capacity_kwh,currency,opening_rate)
         meter = grid_total if valid(grid_total) else None
         efficiency = efficiency if valid(efficiency,.5,1) else None
-        home_price = home_price if valid(home_price) else None
-        other_price = other_price if valid(other_price) else None
+        home_price = home_price if valid(home_price,-10,10) else None
+        other_price = other_price if valid(other_price,-10,10) else None
         driving_price = driving_price if valid(driving_price) else None
         explicit = self._observe_charge(now=now, km=km, soc=soc, ignition=ignition, phone=phone,
             charging=charging, wall_charging=wall_charging, wall_connected=wall_connected,
@@ -320,6 +354,9 @@ class Tracker:
                             if driving_price is not None and efficiency:
                                 self.last_trip_cost = self.last_trip_kwh/efficiency*driving_price
                                 self.last_trip_currency = currency
+                    if self.last_trip_km>0:
+                        ledger.post_trip(self.ledger,self.last_trip_id,self.trip_start_at,self.trip_start_soc,
+                                         self.trip_stop_soc,self.capacity_kwh,self.last_trip_km,self.last_trip_kwh)
                     self.trip_start_km = self.trip_start_soc = self.trip_start_at = self.off_since = self.trip_stop_soc = None
                     # Parking baseline starts at the completed trip endpoint, not while driving.
                     if not explicit:
@@ -327,6 +364,7 @@ class Tracker:
         elif stopped_signal and km is not None and self.correction_start is not None:
             if self.correction_until is not None and now <= self.correction_until:
                 self.last_trip_km = max(self.last_trip_km or 0, km-self.correction_start)
+                ledger.update_trip_distance(self.ledger,self.last_trip_id,self.last_trip_km)
             else:
                 self.correction_start = self.correction_until = None
 
@@ -362,6 +400,7 @@ class Tracker:
             updated={**record,"price_per_kwh":price,"price_source":"manual",
                      "currency":record.get("currency") or currency,
                      "estimated_cost":round(record["estimated_grid_kwh"]*price,2)}
+            ledger.correct_charge(self.ledger,updated)
             self.charge_history=[updated if r is record else r for r in self.charge_history]
 
     def outputs(self, km, soc):
@@ -388,4 +427,5 @@ class Tracker:
             "last_charge_evcc_reported_rate": last.get("evcc_reported_rate"),
             "last_charge_cost": last.get("estimated_cost"), "last_charge_observed_cost": last.get("observed_cost"), "last_charge_currency": last.get("currency"),
             "charge_reference_source": self.ref_source, "charge_reference_at": self.ref_at,
+            **ledger.summary(self.ledger,soc,self.capacity_kwh,current),
         }

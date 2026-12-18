@@ -73,14 +73,20 @@
           "home_price": "EVCC charging price per grid kWh (optional)",
           "other_price": "Non-EVCC charging price per grid kWh (optional)",
           "driving_price": "Replacement electricity price per grid kWh (optional)",
-          "charge_efficiency": "Assumed charging efficiency"
+          "charge_efficiency": "Assumed charging efficiency",
+          "home_price_entity": "Home electricity price entity (optional)",
+          "other_price_entity": "External electricity price entity (optional)",
+          "opening_price": "Opening battery price per stored kWh (optional)"
         },
         "data_description": {
           "range_learning": "After enough qualifying driving data, use a local history-based estimate. Turn off to keep the original since-charge calculation.",
           "home_price": "Use your home effective electricity tariff, in Home Assistant's local currency. Leave empty when unknown.",
           "other_price": "Only set if you want to estimate non-EVCC tariff. Non-EVCC is not necessarily public charging.",
           "driving_price": "A flat replacement-cost assumption for trips, not the original purchase cost of energy in the battery.",
-          "charge_efficiency": "Used only for estimates of grid energy and cost, never for driving consumption or learned range."
+          "charge_efficiency": "Used only for estimates of grid energy and cost, never for driving consumption or learned range.",
+          "home_price_entity": "If selected, use this rate instead of the fixed price. Currency/kWh; a number helper without a unit is interpreted in the HA currency. EVCC reported session cost takes precedence.",
+          "other_price_entity": "Used for new external charge estimates. A missing rate is unknown, not zero; manually price a saved charge if needed.",
+          "opening_price": "Only used when initializing the cost ledger. Leave blank if the price of already stored battery energy is unknown; use Set opening battery price for a later explicit correction."
         }
       },
       "polling": {
@@ -259,6 +265,57 @@
       },
       "last_charge_evcc_reported_rate": {
         "name": "Last reported EVCC average price"
+      },
+      "ledger_battery_kwh": {
+        "name": "Accounted battery energy"
+      },
+      "ledger_battery_value": {
+        "name": "Estimated battery energy value"
+      },
+      "ledger_known_value": {
+        "name": "Known battery energy value"
+      },
+      "ledger_price_per_kwh": {
+        "name": "Weighted battery energy price"
+      },
+      "ledger_price_coverage": {
+        "name": "Battery price coverage"
+      },
+      "ledger_last_trip_cost": {
+        "name": "Last trip allocated energy cost"
+      },
+      "ledger_last_trip_cost_per_km": {
+        "name": "Last trip allocated cost per km"
+      },
+      "ledger_last_trip_cost_per_100km": {
+        "name": "Last trip allocated cost per 100 km"
+      },
+      "ledger_last_trip_coverage": {
+        "name": "Last trip price coverage"
+      },
+      "ledger_avg_cost_per_km": {
+        "name": "Average allocated cost per km"
+      },
+      "ledger_avg_cost_per_100km": {
+        "name": "Average allocated cost per 100 km"
+      },
+      "ledger_total_cost": {
+        "name": "Total allocated driving cost"
+      },
+      "ledger_costed_distance": {
+        "name": "Fully priced trip distance"
+      },
+      "ledger_total_distance": {
+        "name": "Cost ledger trip distance"
+      },
+      "ledger_trip_coverage": {
+        "name": "Cost ledger distance coverage"
+      },
+      "ledger_last_charge_cost": {
+        "name": "Last charging cost used for allocation"
+      },
+      "ledger_unallocated_cost": {
+        "name": "Estimated unallocated battery energy cost"
       }
     }
   }
