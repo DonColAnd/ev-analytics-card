@@ -369,7 +369,11 @@ export function createStudioCard(d){
         }
         const a=state(hass,m.entity),b=state(hass,m.display),on=markerActive(m.id==="lock"&&available(b)?b:available(a)?a:b,m.id);
         m.button.setAttribute("class","marker "+m.type+(on?" on":"")+(!available(a)?" unavailable":""));m.button.disabled=!available(a);
-        m.button.title=this.t(m.label)+": "+(values[m.display]??"—");text(m.value,values[m.display]??"—");
+        // HA momentary buttons expose the last-pressed timestamp, not a live
+        // on/off state. Never show that timestamp over the vehicle picture.
+        const momentary=m.display?.startsWith("button."),iconOnly=m.id==="headlights"||momentary;
+        m.value.hidden=iconOnly;text(m.value,iconOnly?"":values[m.display]??"—");
+        m.button.title=this.t(m.label)+(momentary?"":": "+(values[m.display]??"—"));
       }
     }
     this.refreshSeat();

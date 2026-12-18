@@ -607,3 +607,12 @@ test("Entity form changes cannot clear saved marker positions even with partial 
   ed.vehicleForm.listeners["value-changed"]({stopPropagation(){},detail:{value:{...ed.vehicleForm.data,front_left_seat:"",marker_front_left_seat_x:""}}});
   assert.equal(events.at(-1).detail.config.vehicles["sensor.a"].marker_front_left_seat_x,34);
 });
+
+test("Light and momentary control markers never display a last-pressed timestamp",()=>{
+ const h={...hass,states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",unit_of_measurement:"%"}}, "button.flash":state("2026-11-15T16:00:00Z"),"light.headlights":state("on")}};
+ const C=registry.get("ev-vehicle-studio"), card=new C();card.setConfig({hide_analytics:true,headlights:"button.flash",extra_1_entity:"button.flash",extra_1_label:"Flash"});card.hass=h;
+ assert.equal(card.markerNodes.length,2);
+ for(const m of card.markerNodes){assert.equal(m.value.hidden,true);assert.equal(m.value.textContent,"");assert.doesNotMatch(m.button.title,/2026|16:00/);}
+ const events=[];card.dispatchEvent=e=>{events.push(e);return true;};card.markerNodes[0].button.listeners.click();assert.equal(events[0].detail.entityId,"button.flash");
+ card.setConfig({hide_analytics:true,headlights:"light.headlights"});assert.equal(card.markerNodes[0].value.hidden,true);assert.match(card.markerNodes[0].button.attributes.class,/on/);
+});
