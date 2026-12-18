@@ -1,3 +1,4 @@
+import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=1";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
 const N=v=>typeof v==="number"&&Number.isFinite(v)?v:typeof v==="string"&&v.trim()&&Number.isFinite(Number(v))?Number(v):null;
@@ -142,7 +143,7 @@ button,input{font:inherit;color:inherit}button{border:0;background:transparent;c
 .slot{display:grid;grid-template-columns:1fr;min-height:146px;border-top:1px solid var(--line);padding-top:10px}.slot>div{grid-area:1/1;align-content:start;display:grid;gap:8px;transition:opacity .2s}.charge-info{opacity:0;visibility:hidden;pointer-events:none}.idle-info{opacity:1;visibility:visible}.central[data-state="active"] .charge-info,.central[data-state="pv"] .charge-info{visibility:visible;opacity:1;pointer-events:auto}.central[data-state="active"] .idle-info,.central[data-state="pv"] .idle-info{visibility:hidden;opacity:0;pointer-events:none}.central[data-hide-charge="true"] .charge-info{visibility:hidden;opacity:0;pointer-events:none}.central[data-hide-charge="true"] .idle-info{visibility:visible;opacity:1;pointer-events:auto}
 .info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.charge-info .info-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.tile{background:var(--panel);border-radius:11px;font-size:.83rem;padding:9px;min-width:0;display:grid;gap:3px}.tile b{font-size:1rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.tile span{color:var(--muted);font-size:.72rem}.idle-info .tile{background:transparent;border-radius:0;padding:6px 4px;border-bottom:1px solid var(--line)}.charge-info .tile{padding:7px 6px;min-height:50px}.charge-info .tile b{font-size:.88rem}.charge-head{display:flex;align-items:center;justify-content:space-between;gap:6px}.charge-head b{font-size:1.35rem;font-weight:720;letter-spacing:-.035em;color:var(--stateColor)}.mode{color:var(--stateColor);background:var(--panel);padding:5px 8px;border-radius:10px;font-size:.74rem;overflow-wrap:anywhere}
 .telemetry,.foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:var(--muted);font-size:.72rem}.telemetry{border-top:1px solid var(--line);padding-top:8px;margin-top:auto}.foot div,.telemetry div{display:flex;align-items:center;gap:4px;min-width:0;overflow-wrap:anywhere}.foot ha-icon,.telemetry ha-icon{--mdc-icon-size:14px;flex:none}.pager{height:44px;display:flex;align-items:center;justify-content:center;gap:5px}.pager button{width:44px;min-height:44px;display:grid;place-items:center;border-radius:12px}.pager button span{width:8px;height:8px;border-radius:12px;background:var(--line);transition:width .2s,background .2s}.pager button[aria-current=true] span{width:22px;background:var(--accent)}
-.stage{flex:1;min-height:440px;display:grid;place-items:center;padding:4px 14px}.topimage{position:relative;width:min(78%,252px);aspect-ratio:1/2;transform:translateY(var(--top-offset)) scale(var(--top-scale));border-radius:24px}.topimage img{width:100%;height:100%;object-fit:contain;border-radius:24px;-webkit-user-drag:none;pointer-events:none}.top-placeholder{position:absolute;inset:0;background:var(--panel);border:2px solid var(--line);border-radius:55px;display:grid;place-items:center}.top-placeholder ha-icon{--mdc-icon-size:78px;color:var(--muted)}
+.stage{flex:1;min-height:440px;display:grid;place-items:center;padding:16px 24px}.stage>.image-bound{transform:translateY(var(--top-offset)) scale(var(--top-scale))}
 .marker{position:absolute;left:var(--x);top:var(--y);transform:translate(-50%,-50%);min-width:44px;min-height:44px;max-width:48%;border-radius:14px;background:#1a222be8;color:#f1f5fb;border:1px solid #ffffff44;box-shadow:0 2px 6px #0004;display:grid;justify-items:center;align-content:center;gap:2px;padding:4px 6px;font-size:.68rem;line-height:1.1;overflow-wrap:anywhere;text-align:center}.marker ha-icon{--mdc-icon-size:19px}.marker.on{background:#21647de8;color:#b8efff;box-shadow:0 0 0 2px #52b7dc55}.marker.heat.on{background:#8c4d2de8;color:#ffe0b9}.marker.security.on{background:#185843e8;color:#c1ffe4}.marker.unavailable{opacity:.65}.marker[disabled]{cursor:default}
 .control-foot{display:flex;align-items:center;justify-content:center;gap:5px;text-align:center;color:var(--muted);font-size:.73rem}.control-foot ha-icon{--mdc-icon-size:15px}.hint{font-size:.8rem;color:var(--muted);line-height:1.4;margin:0}
 details{border-top:1px solid var(--line);padding-top:9px}summary{cursor:pointer;font-size:.88rem;font-weight:650;line-height:1.4}details p{margin:7px 0 0}.journal{display:grid;gap:8px}.journal>div{background:var(--panel);border-radius:13px;padding:10px;display:grid;gap:5px}.price-editor{display:grid;grid-template-columns:1fr auto;align-items:center;gap:5px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{min-width:0;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--ha-card-background,var(--card-background-color,#fff))}.price-editor button{color:var(--accent)}
@@ -181,7 +182,7 @@ export function createStudioCard(d){
     this.pager=mk("nav","pager");this.dots=[0,1].map((i)=>{const b=action(i?"Controls":"Overview","",()=>this.go(i));b.append(mk("span"));return b;});this.pager.append(...this.dots);
     this.central.append(this.cars,this.viewport,this.pager);this.extras=mk("div","stack");this.stack.append(this.central,this.extras);
     this.overlay=mk("div","confirm-overlay");this.overlay.hidden=true;
-    root.append(mk("style",undefined,css),this.stack,this.overlay);
+    root.append(mk("style",undefined,css+FRAME_CSS),this.stack,this.overlay);
     bindSwipe(this.track,{
       onDrag:dx=>{
         const w=this.track.clientWidth||1,shift=this.pageIndex?Math.max(0,Math.min(w,dx)):Math.min(0,Math.max(-w,dx));
@@ -195,6 +196,11 @@ export function createStudioCard(d){
   }
   t(s){return String(this._hass?.locale?.language||this._hass?.language||"en").startsWith("de")?DE[s]??s:s;}
   static getStubConfig(){return {};}
+  static getConfigElement(){
+    const tag="ev-analytics-marker-editor";
+    if(!window.customElements.get(tag))window.customElements.define(tag,createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaults:MARKERS,form:()=>this.getConfigForm()}));
+    return document.createElement(tag);
+  }
   static getConfigForm(){
     const schema=[{name:"vehicle",selector:{entity:{filter:[{domain:["sensor"]}]}}},{name:"name",selector:{text:{}}},
       {name:"image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"interior_image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},
@@ -205,15 +211,15 @@ export function createStudioCard(d){
     for(const name of ["hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_charging_info","hide_range_explanation"])schema.push({name,selector:{boolean:{}}});
     for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
     for(const [id,,label] of MARKERS){
-      for(const axis of ["x","y"])schema.push({name:"marker_"+id+"_"+axis,selector:{number:{min:5,max:95,step:1,mode:"slider"}}});
+      for(const axis of ["x","y"])schema.push({name:"marker_"+id+"_"+axis,selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}});
       schema.push({name:"hide_marker_"+id,selector:{boolean:{}}});
     }
     for(let i=1;i<=3;i++){
       schema.push({name:"extra_"+i+"_entity",selector:{entity:{filter:[{domain:["sensor","binary_sensor","switch","lock","cover","button","climate","select","number","light","input_boolean","input_number","input_select"]}]}}},
         {name:"extra_"+i+"_control",selector:{entity:{filter:[{domain:["switch","lock","cover","button","climate","select","number","light","input_boolean","input_number","input_select"]}]}}},
         {name:"extra_"+i+"_label",selector:{text:{}}},{name:"extra_"+i+"_icon",selector:{icon:{}}},
-        {name:"extra_"+i+"_x",selector:{number:{min:5,max:95,step:1,mode:"slider"}}},
-        {name:"extra_"+i+"_y",selector:{number:{min:5,max:95,step:1,mode:"slider"}}});
+        {name:"extra_"+i+"_x",selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}},
+        {name:"extra_"+i+"_y",selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}});
     }
     const labels={vehicle:"Pin one EV Analytics vehicle (optional)",name:"Vehicle display name",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior /local/ path",interior_image:"Existing top-view /local/ path",image_scale:"Exterior image scale",image_offset:"Exterior vertical offset (px)",interior_scale:"Top-view image scale",interior_offset:"Top-view vertical offset (px)",animation_speed:"Charging animation duration (seconds)",normal_color:"Normal battery color",active_color:"Active charging color",pv_color:"Solar charging color",accent_color:"Accent color",hide_analytics:"Hide integrated analytics cards",hide_temperatures:"Hide temperatures",hide_location:"Hide location",hide_odometer:"Hide odometer",hide_charging_info:"Hide expanded charging information",hide_range_explanation:"Hide range explanation",...ULTRA_FIELDS};
     for(const [id,,label] of MARKERS){labels["marker_"+id+"_x"]=label+" horizontal position (%)";labels["marker_"+id+"_y"]=label+" vertical position (%)";labels["hide_marker_"+id]="Hide "+label;}
@@ -246,7 +252,7 @@ export function createStudioCard(d){
     this.overlay.replaceChildren(box);this.overlay.hidden=false;cancel.focus?.();
   }
   styles(group){
-    const c={...this.config,...group.settings};
+    const c=studioSettings(this.config,group);
     this.central.setAttribute("style",[
       "--accent:"+color(c.accent_color,"var(--primary-color,#63afe8)"),"--rest:"+color(c.normal_color,"#6ca9d8"),
       "--active:"+color(c.active_color,"#35cb82"),"--pv:"+color(c.pv_color,"#20d6c6"),
@@ -275,34 +281,13 @@ export function createStudioCard(d){
     this.telemetry=mk("div","telemetry");this.foot=mk("div","foot");
     this.overview.replaceChildren(header,primary,this.hero,barLabel,this.bar,this.status,this.infoSlot,this.telemetry,this.foot);
     const h=mk("div","head"),title2=mk("div");title2.append(mk("div","meta",group.name),mk("h2",undefined,this.t("Vehicle controls")));h.append(title2);
-    this.stage=mk("div","stage");this.top=mk("div","topimage");
-    if(c.interior_image){const img=mk("img");img.src=c.interior_image;img.alt=group.name+" interior";img.draggable=false;img.addEventListener("error",()=>{img.hidden=true;placeholder.hidden=false;});const placeholder=mk("div","top-placeholder");placeholder.hidden=true;placeholder.append(icon("mdi:car"));this.top.append(placeholder,img);}
-    else{const ph=mk("div","top-placeholder");ph.append(icon("mdi:car"));this.top.append(ph);}
+    this.stage=mk("div","stage");this.top=makeImageFrame(elem,c.interior_image,group.name+" interior");
     this.markerNodes=[];
-    for(const [id,control,label,ico,x,y,secure,type] of MARKERS){
-      if(c["hide_marker_"+id])continue;
-      const entity=c[control]??c[id],display=id==="lock"?(c[id]??entity):entity?.startsWith("button.")?(c[id]??entity):entity;
-      if(!entity)continue;
-      // Use the real mapped control's state for its active color when available;
-      // a distinct status sensor is still shown as text.
-      const button=action(this.t(label),"marker",()=>{this.confirmReturn=button;this.confirm(entity,label,secure);});
-      button.setAttribute("style","--x:"+clamp(c["marker_"+id+"_x"],5,95,x)+"%;--y:"+clamp(c["marker_"+id+"_y"],5,95,y)+"%");
-      const value=mk("span");button.append(icon(ico),value);this.top.append(button);
-      this.markerNodes.push({id,entity,display,label,type,button,value});
-    }
-    const safeEntity=v=>typeof v==="string"&&/^(sensor|binary_sensor|switch|lock|cover|button|climate|select|number|light|input_boolean|input_number|input_select)\.[a-z0-9_]+$/.test(v);
-    const custom=[...(c.markers??[])];
-    for(let i=1;i<=3;i++){
-      const prefix="extra_"+i+"_",entity=c[prefix+"entity"],control=c[prefix+"control"];
-      if(!safeEntity(entity)||control&&!safeEntity(control))continue;
-      custom.push({entity,control,label:typeof c[prefix+"label"]==="string"&&c[prefix+"label"].trim()?c[prefix+"label"]:"Custom "+i,
-        icon:typeof c[prefix+"icon"]==="string"&&/^mdi:[a-z0-9-]+$/.test(c[prefix+"icon"])?c[prefix+"icon"]:"mdi:information-outline",
-        x:clamp(c[prefix+"x"],5,95,20*i),y:clamp(c[prefix+"y"],5,95,85)});
-    }
-    for(const m of custom){
-      const button=action(m.label,"marker",()=>{this.confirmReturn=button;this.confirm(m.control??m.entity,m.label,true);});
-      button.setAttribute("style","--x:"+m.x+"%;--y:"+m.y+"%");const value=mk("span");button.append(icon(m.icon??"mdi:information-outline"),value);this.top.append(button);
-      this.markerNodes.push({id:"custom",entity:m.control??m.entity,display:m.entity,label:m.label,type:"",button,value});
+    for(const m of markerLayout(c,MARKERS)){
+      const button=action(this.t(m.label),"marker",()=>{this.confirmReturn=button;this.confirm(m.entity,m.label,m.secure);});
+      button.setAttribute("style","--x:"+m.x+"%;--y:"+m.y+"%");
+      const value=mk("span");button.append(icon(m.icon),value);this.top.append(button);
+      this.markerNodes.push({...m,button,value});
     }
     this.stage.append(this.top);
     const foot=mk("div","control-foot");foot.append(icon("mdi:gesture-swipe-horizontal"),mk("span",undefined,this.markerNodes.length?this.t("Tap a control to open its Home Assistant dialog"):this.t("No controls configured.")));
@@ -323,7 +308,7 @@ export function createStudioCard(d){
     const hass=this._hass,groups=ultraVehicles(hass,this.config),group=groups.find(g=>g.id===this.selected)??groups[0];
     if(!group){this.buildKey=null;this.mapToken=null;this.cars.replaceChildren();this.controls.replaceChildren();this.extras.replaceChildren();this.overview.replaceChildren(mk("p","hint",this.t("Set up EV Analytics for at least one vehicle.")));return;}
     this.selected=group.id;
-    const c={...this.config,...group.settings},ids=group.entities;
+    const c=studioSettings(this.config,group),ids=group.entities;
     const lang=hass?.locale?.language||hass?.language||"en";
     const key=JSON.stringify([group.id,group.name,group.settings,group.evcc,ids,groups.map(g=>[g.id,g.name]),lang]);
     if(key!==this.buildKey){this.buildKey=key;this.build(group,groups);}

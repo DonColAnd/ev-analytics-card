@@ -460,3 +460,81 @@ test("Trip card distinguishes historical allocated cost from replacement estimat
   assert.match(text(card.list),/7.6 EUR/);assert.match(text(card.list),/0.076 EUR\/km/);assert.match(text(card.list),/10 EUR/);assert.match(text(card.list),/70 %/);
   assert.match(text(card.detailContent),/Allocated cost/);assert.match(text(card.detailContent),/70% priced/);
 });
+
+test("Studio frame follows the real image aspect and handles unavailable images",async()=>{
+ const {makeImageFrame,canvasPoint,FRAME_CSS}=await import("../custom_components/ev_analytics/marker-editor.js");
+ const elem=(tag,txt,cls)=>{const a=document.createElement(tag);a.textContent=txt??"";a.className=cls??"";return a;};
+ const f=makeImageFrame(elem,"/local/wide.png","Wide car");
+ assert.equal(f.attributes["data-generic"],"true");
+ const img=f.children[1];img.naturalWidth=2400;img.naturalHeight=1200;img.listeners.load();
+ assert.equal(f.attributes["data-generic"],"false");assert.equal(f.attributes.style,"--frame-width:860px");
+ assert.match(FRAME_CSS,/width:100%;height:auto/);assert.doesNotMatch(FRAME_CSS,/object-fit:contain/);
+ assert.deepEqual(canvasPoint({left:50,top:25,width:300,height:150},125,100),{x:25,y:50});
+ assert.deepEqual(canvasPoint({left:0,top:0,width:300,height:150},-10,250),{x:5,y:95});
+ assert.equal(canvasPoint({left:0,top:0,width:0,height:80},10,12),null);
+ img.listeners.error();assert.equal(f.attributes["data-generic"],"true");
+});
+test("Studio layout never borrows a top-level vehicle control in a garage",()=>{
+ const mk=(key,group,source)=>({state:"62",attributes:{ev_analytics_key:key,ev_analytics_vehicle:group,ev_analytics_name:group,ev_analytics_sources:source,unit_of_measurement:"%"}});
+ const h={...hass,states:{"sensor.a":mk("soc","A",{climate_control:"climate.a"}),"sensor.b":mk("soc","B",{}),"climate.a":state("off")}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({hide_analytics:true,climate_control:"climate.a",interior_image:"/local/a.png"});card.hass=h;
+ assert.equal(card.markerNodes[0].entity,"climate.a");card.cars.children[1].listeners.click();
+ assert.equal(card.markerNodes.length,0);assert.equal(card.top.attributes["data-generic"],"true");
+});
+test("Studio per-car native uploads override older generic image settings and can be reset",()=>{
+ const h={states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",ev_analytics_images:{interior_image:"/local/integration.png"}}}}};
+ const config={interior_image:"/local/old.png",vehicles:{"sensor.a":{interior_image_upload:{media_content_id:"media-source://image_upload/abc"}}}};
+ assert.equal(ultraVehicles(h,config)[0].settings.interior_image,"/api/image/serve/abc/original");
+ config.vehicles["sensor.a"].interior_image_upload="";config.vehicles["sensor.a"].interior_image="";
+ assert.equal(ultraVehicles(h,config)[0].settings.interior_image,null);
+});
+test("Studio custom editor entry point drags, cancels and positions a single car without sending commands",()=>{
+ const mk=(group,source,image)=>({state:"62",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:group,ev_analytics_name:group,ev_analytics_sources:source,ev_analytics_images:{interior_image:image},unit_of_measurement:"%"}});
+ const h={...hass,callService:()=>{throw Error("Editor cannot operate the vehicle");},states:{"sensor.a":mk("A",{climate_control:"climate.a"},"/local/a.png"),"sensor.b":mk("B",{lock:"lock.b"},"/local/b.png")}};
+ const C=registry.get("ev-vehicle-studio"),ed=C.getConfigElement();
+ const events=[];ed.dispatchEvent=e=>{events.push(e);return true;};
+ ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.b":{marker_lock_x:32,marker_lock_y:63}}});ed.hass=h;
+ assert.equal(ed.vehicle,"sensor.a");assert.equal(ed.marker,"climate_control");assert.equal(ed.x.value,50);
+ const rect={left:10,top:20,width:200,height:400};
+ ed.frame.getBoundingClientRect=()=>rect;
+ const m=ed.markers[0],button=ed.buttons.get(m.key);
+ const e=(x,y)=>({clientX:x,clientY:y,pointerId:1,isPrimary:true,button:0,preventDefault(){},stopPropagation(){}});
+ button.listeners.pointerdown(e(110,172));button.listeners.pointermove(e(150,260));
+ assert.equal(ed.x.value,70);assert.equal(ed.y.value,60);assert.equal(events.length,0);
+ button.listeners.pointerup(e(150,260));assert.equal(events.length,1);assert.equal(events[0].type,"config-changed");
+ const saved=events[0].detail.config;assert.equal(saved.vehicles["sensor.a"].marker_climate_control_x,70);assert.equal(saved.vehicles["sensor.a"].marker_climate_control_y,60);assert.equal(saved.vehicles["sensor.b"].marker_lock_x,32);
+ ed.car.value="sensor.b";ed.car.listeners.change();assert.equal(ed.x.value,32);assert.equal(ed.y.value,63);
+ ed.frame.getBoundingClientRect=()=>rect;const other=ed.buttons.get("lock");
+ other.listeners.pointerdown(e(74,272));other.listeners.pointermove(e(120,320));other.listeners.pointercancel(e(120,320));
+ assert.equal(ed.x.value,32);assert.equal(events.length,1);
+ ed.x.value="96";ed.y.value="22.5";ed.x.listeners.change();
+ assert.equal(events.at(-1).detail.config.vehicles["sensor.b"].marker_lock_x,95);
+ assert.equal(events.at(-1).detail.config.vehicles["sensor.b"].marker_lock_y,22.5);
+ assert.equal(events.at(-1).detail.config.vehicles["sensor.a"].marker_climate_control_x,70);
+ assert.ok(events.every(e=>e.type==="config-changed"));
+});
+test("Studio custom marker movement preserves YAML marker labels, mappings and the rest of the car",async()=>{
+ const {placeMarker,markerLayout}=await import("../custom_components/ev_analytics/marker-editor.js");
+ const settings={markers:[{entity:"sensor.temp",control:"climate.b",label:"Temperature",x:20,y:25},{entity:"sensor.foo",label:"Other",x:30,y:31}],extra_1_entity:"switch.seat",extra_1_x:50};
+ const group={entities:{soc:"sensor.b"},settings},markers=markerLayout(settings,[]);
+ const moved=placeMarker({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{foo:"keep"},"sensor.b":{image:"/local/side.png"}}},group,markers[0],67,88);
+ assert.deepEqual(moved.vehicles["sensor.b"].markers[0],{...settings.markers[0],x:67,y:88});
+ assert.deepEqual(moved.vehicles["sensor.b"].markers[1],settings.markers[1]);assert.equal(moved.vehicles["sensor.b"].image,"/local/side.png");
+ assert.equal(moved.vehicles["sensor.a"].foo,"keep");
+ const extra=placeMarker(moved,group,markers[2],13,27);assert.equal(extra.vehicles["sensor.b"].extra_1_x,13);assert.equal(extra.vehicles["sensor.b"].extra_1_y,27);
+});
+test("Studio HA native settings form edits the selected car and keeps upload/path mutually exclusive",()=>{
+ const mk=(group,source,image)=>({state:"62",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:group,ev_analytics_name:group,ev_analytics_sources:source,ev_analytics_images:{interior_image:image},unit_of_measurement:"%"}});
+ const h={...hass,states:{"sensor.a":mk("A",{climate_control:"climate.a"},"/local/a.png"),"sensor.b":mk("B",{lock:"lock.b"},"/local/b.png")}};
+ const ed=registry.get("ev-vehicle-studio").getConfigElement(),events=[];ed.dispatchEvent=e=>{events.push(e);return true;};
+ ed.setConfig({type:"custom:ev-vehicle-studio",hide_analytics:true});ed.hass=h;ed.car.value="sensor.b";ed.car.listeners.change();
+ const upload={media_content_id:"media-source://image_upload/top_b"};
+ ed.vehicleForm.listeners["value-changed"]({stopPropagation(){},detail:{value:{...ed.vehicleForm.data,interior_image_upload:upload}}});
+ const cfg=events.at(-1).detail.config;assert.equal(cfg.vehicles["sensor.b"].interior_image,"");assert.deepEqual(cfg.vehicles["sensor.b"].interior_image_upload,upload);
+ assert.equal(ultraVehicles(h,cfg).find(g=>g.id==="B").settings.interior_image,"/api/image/serve/top_b/original");
+ assert.equal(ultraVehicles(h,cfg).find(g=>g.id==="A").settings.interior_image,"/local/a.png");
+ assert.equal(cfg.hide_analytics,true);
+ ed.buttons.get("lock").listeners.keydown({key:"ArrowRight",shiftKey:true,preventDefault(){},stopPropagation(){}});
+ assert.equal(events.at(-1).detail.config.vehicles["sensor.b"].marker_lock_x,55);
+ assert.equal(events.at(-1).detail.config.vehicles["sensor.b"].interior_image_upload.media_content_id,upload.media_content_id);
+});

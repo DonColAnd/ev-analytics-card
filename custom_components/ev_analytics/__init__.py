@@ -187,7 +187,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     hass.data[DOMAIN] = {}
     await hass.http.async_register_static_paths([
         StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False),
-        StaticPathConfig("/ev_analytics/studio-card.js", str(Path(__file__).parent / "studio-card.js"), False)
+        StaticPathConfig("/ev_analytics/studio-card.js", str(Path(__file__).parent / "studio-card.js"), False),
+        StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
     add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.2")
 

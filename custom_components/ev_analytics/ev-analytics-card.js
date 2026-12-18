@@ -605,7 +605,14 @@ export function ultraVehicles(hass, config={}) {
   return result.map(g=>{
     const settings = { ...g.sources, ...(result.length===1 ? Object.fromEntries(Object.entries(config).filter(([k])=>k!=="vehicles"&&k!=="vehicle"&&k!=="type")) : {}),
       ...config.vehicles?.[g.entities.soc] };
-    for(const field of ["image","interior_image"]){const override=(result.length===1?config[field+"_upload"]:null)||config.vehicles?.[g.entities.soc]?.[field+"_upload"];const overridePath=imagePath(override);if(overridePath&&!((result.length===1&&config[field])||config.vehicles?.[g.entities.soc]?.[field]))settings[field]=overridePath;else if(settings[field])settings[field]=imagePath(settings[field]);}
+    for(const field of ["image","interior_image"]){
+      // A per-vehicle picture or upload takes precedence over a legacy top-level
+      // picture, and an explicitly cleared value disables the inherited image.
+      const nested=config.vehicles?.[g.entities.soc]??{};
+      const scope=[nested,...(result.length===1?[config]:[]),g.sources].find(v=>v&&
+        (Object.hasOwn(v,field)||Object.hasOwn(v,field+"_upload")));
+      if(scope){settings[field]=imagePath(scope[field])??imagePath(scope[field+"_upload"]);settings[field+"_upload"]=scope[field+"_upload"];}
+    }
     return {...g,settings,name:settings.name||g.name};
   }).sort((a,b)=>a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 }
