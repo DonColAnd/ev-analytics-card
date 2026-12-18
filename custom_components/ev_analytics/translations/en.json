@@ -110,7 +110,7 @@
       },
       "dashboard": {
         "title": "Vehicle dashboard (optional)",
-        "description": "Personalise the Vehicle Ultra card. Upload your own exterior and top-view pictures, or enter existing /local/ paths. Choose only entities belonging to this vehicle. Tap an overlay to open its native Home Assistant control or detail dialog. Leave any fields blank to skip them. For Studio, vehicle-specific inputs and EVCC loadpoint inputs are separate. Shared EVCC values are only displayed if its selected vehicle matches this entry.",
+        "description": "Personalise Studio Dashboard or Vehicle Ultra. Both have built-in horizontal swipe navigation; no additional Swipe Card is required. Add the card directly to your dashboard, not inside another swipe container. Upload your own exterior and top-view pictures, or enter existing /local/ paths. Choose only entities belonging to this vehicle. Tap an overlay to open its native Home Assistant control or detail dialog. Leave any fields blank to skip them. For Studio, vehicle-specific inputs and EVCC loadpoint inputs are separate. Shared EVCC values are only displayed if its selected vehicle matches this entry.",
         "data": {
           "image_upload": "Upload side / exterior image",
           "interior_image_upload": "Upload top-view / interior image",

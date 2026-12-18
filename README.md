@@ -6,6 +6,12 @@ One **custom integration** with five bundled dashboard cards. It reads existing 
 
 In Home Assistant, go to **Settings → Marketplace → Add from link** and enter `DonColAnd/ev-analytics-card`. If asked for a type, choose **Integration**. Install it, then continue with step 2 below. This repository is not in the default Marketplace catalog.
 
+### Swipe navigation (alpha v0.8.2-alpha.1)
+
+Studio Dashboard and Vehicle Ultra have their own horizontal swipe gestures. No extra Simple Swipe Card or HACS add-on is required. Add either EV Analytics card directly to the dashboard (not inside a second swipe container). Swipe left/right on the vehicle image or another non-editing part of the central card. Vertical gestures scroll the dashboard; a swipe starting on a control will not activate that control. Use the dots (or Ultra's tabs/arrows) if preferred, and use the native map controls on the Location page.
+
+To test this pre-release, go to **Settings → Devices & services → Marketplace**, open the EV Analytics repository device, enable its **Pre-release** entity if disabled, and turn it on. Refresh the repository information in Marketplace and install the alpha through **Settings → Updates**. Back up your HA configuration first, restart HA and reload the frontend (clear the Companion app frontend cache if the old card remains). The current stable release is unchanged. Disable the pre-release switch after testing; to roll back, reinstall the stable release. Report the card type, device/OS/browser and whether the dots work if swiping still fails.
+
 ## Manual installation and setup
 
 1. Copy the full `custom_components/ev_analytics` directory to `/config/custom_components/ev_analytics` and restart Home Assistant. For a first check, use a test instance or leave the old automations intact.
@@ -28,7 +34,7 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 
 Studio is the selected premium design, a new optional card (`type: custom:ev-vehicle-studio`). Existing Vehicle Ultra and the three original cards keep their registered names and configuration. Studio automatically discovers configured vehicles and shows a switcher for multiple entries.
 
-- Two horizontally swipeable **Overview** and **Controls** pages share the same height. A mouse or touch gesture on the image changes page; vertical scrolling is left to the dashboard. The overview contains no vehicle command buttons.
+- Two horizontally swipeable **Overview** and **Controls** pages share the same height. A mouse or touch gesture on the image changes page; vertical scrolling is left to the dashboard. The alpha uses a unified gesture detector designed to avoid pointer cancellation, live state replacement and control mis-taps. The overview contains no vehicle command buttons.
 - A horizontal battery bar shows actual SOC, a marker for the mapped target, and a CSS-only light sweep/soft glow only while either the vehicle charging entity or the exact matched EVCC charging entity is on. Cable-connected alone stays static blue; completed, error and unknown states are static. A PV mode uses turquoise, ordinary active charging green. Reduced-motion mode disables the animation.
 - Active charging information is shown in a reserved space without changing the layout height. Power, energy, remaining time, ETA, target, EVCC reported cost, PV share and mode appear only if mapped; unavailable values are dashes. ETA from a duration is labelled approximate. Vehicle-specific and EVCC loadpoint fields are separate; an unplugged matched EVCC point or another selected vehicle cannot contribute its stale data to an external charge.
 - The overhead view uses the selected local/native HA image and individual controls. Mapped entities display their actual state and open Home Assistant's native detail/controls. Lock, windows, trunk, hood and custom markers require explicit confirmation before the dialog opens. Studio never operates the car directly. Unavailable controls are disabled and unconfigured controls are hidden.

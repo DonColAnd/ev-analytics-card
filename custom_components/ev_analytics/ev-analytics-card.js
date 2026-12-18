@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.1";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.1";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -615,6 +615,84 @@ export function swipeDirection(dx,dy) {
   return Math.abs(dx)>=45 && Math.abs(dx)>Math.abs(dy)*1.5 ? (dx<0?1:-1) : 0;
 }
 
+// TouchEvents handle Safari/iOS and embedded browsers independently of their
+// pointercancel/implicit pointer capture behavior. Mouse and pen use PointerEvents.
+// Never hijack vertical scrolling, pinch gestures, map panning, or editing controls.
+export function bindSwipe(surface, {onSwipe, onDrag=()=>{}, onReset=()=>{}, onSettled=()=>{}}) {
+  let drag=null, suppressUntil=0;
+  const path=e=>e.composedPath?.()??[e.target];
+  const excluded=e=>path(e).some(n=>["INPUT","SELECT","TEXTAREA","SUMMARY","A","TABLE"].includes(n?.tagName)||n?.isContentEditable||n?.hasAttribute?.("data-no-swipe"));
+  const button=e=>path(e).some(n=>n?.tagName==="BUTTON"||n?.getAttribute?.("role")==="button");
+  const begin=(e,kind,id,x,y)=>{
+    if(excluded(e))return;
+    if(drag){reset();return;}
+    suppressUntil=0;
+    drag={kind,id,x,y,axis:null,button:button(e)};
+  };
+  const reset=()=>{const was=drag;drag=null;if(was?.axis==="x"){suppressUntil=Date.now()+500;onReset();}if(was)onSettled();};
+  const claim=e=>{if(e.cancelable!==false)e.preventDefault?.();e.stopPropagation?.();};
+  const motion=(e,x,y)=>{
+    if(!drag)return;
+    const dx=x-drag.x,dy=y-drag.y;
+    if(!drag.axis&&Math.max(Math.abs(dx),Math.abs(dy))>=10){
+      if(Math.abs(dx)>Math.abs(dy)*1.35)drag.axis="x";
+      else if(Math.abs(dy)>Math.abs(dx)*1.15)drag.axis="y";
+    }
+    if(drag.axis==="x"){claim(e);onDrag(dx);}
+  };
+  const finish=(e,x,y,cancel=false)=>{
+    if(!drag)return;
+    const d=drag;drag=null;
+    const dx=x-d.x,dy=y-d.y;
+    const step=!cancel&&d.axis!=="y"?swipeDirection(dx,dy):0;
+    if(d.axis==="x"||step){claim(e);suppressUntil=Date.now()+500;onSwipe(step);}
+    else if(d.button&&Math.hypot(dx,dy)>12)suppressUntil=Date.now()+500;
+    if(cancel&&d.axis==="x")onReset();
+    onSettled();
+  };
+  const touchById=(list,id)=>Array.from(list??[]).find(t=>t.identifier===id);
+  surface.addEventListener("touchstart",e=>{
+    if(e.touches.length!==1){reset();return;}
+    const t=e.changedTouches[0];begin(e,"touch",t.identifier,t.clientX,t.clientY);
+  },{passive:true});
+  surface.addEventListener("touchmove",e=>{
+    if(drag?.kind!=="touch")return;
+    if(e.touches.length!==1){reset();return;}
+    const t=touchById(e.touches,drag.id);if(t)motion(e,t.clientX,t.clientY);
+  },{passive:false});
+  surface.addEventListener("touchend",e=>{
+    if(drag?.kind!=="touch")return;
+    const t=touchById(e.changedTouches,drag.id);if(t)finish(e,t.clientX,t.clientY);
+  },{passive:false});
+  surface.addEventListener("touchcancel",()=>{if(drag?.kind==="touch")reset();});
+  surface.addEventListener("pointerdown",e=>{
+    if(e.pointerType==="touch"||e.sourceCapabilities?.firesTouchEvents||e.isPrimary===false||e.button!==0)return;
+    begin(e,"pointer",e.pointerId,e.clientX,e.clientY);
+    // Capture only plain surfaces, so an ordinary tap/click keeps its button target.
+    if(drag?.kind==="pointer"&&!drag.button)surface.setPointerCapture?.(e.pointerId);
+  });
+  surface.addEventListener("pointermove",e=>{
+    if(drag?.kind!=="pointer"||drag.id!==e.pointerId)return;
+    motion(e,e.clientX,e.clientY);
+    if(drag?.axis==="x"&&!surface.hasPointerCapture?.(e.pointerId))surface.setPointerCapture?.(e.pointerId);
+  });
+  surface.addEventListener("pointerup",e=>{
+    if(drag?.kind==="pointer"&&drag.id===e.pointerId)finish(e,e.clientX,e.clientY);
+  });
+  for(const name of ["pointercancel","lostpointercapture"])surface.addEventListener(name,e=>{
+    if(drag?.kind==="pointer"&&drag.id===e.pointerId)reset();
+  });
+  surface.addEventListener("pointerleave",e=>{
+    if(drag?.kind==="pointer"&&drag.id===e.pointerId&&!surface.hasPointerCapture?.(e.pointerId))reset();
+  });
+  surface.addEventListener("dragstart",e=>e.preventDefault());
+  surface.addEventListener("click",e=>{
+    if(Date.now()<suppressUntil){e.preventDefault();e.stopImmediatePropagation();}
+  },true);
+  return {isActive:()=>drag!==null};
+}
+
+
 const ultraCSS = [
   ":host{display:block;color:var(--primary-text-color,#202124);--accent:var(--primary-color,#1689b9)}",
   "*{box-sizing:border-box}ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff))}",
@@ -623,8 +701,8 @@ const ultraCSS = [
   ".badge{font-size:.72rem;border-radius:20px;padding:5px 9px;border:1px solid var(--divider-color,#aaa);white-space:nowrap;color:var(--secondary-text-color,#777)}",
   ".cars,.tabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;padding:2px}.cars:empty{display:none}.tabs{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border-radius:14px;background:var(--secondary-background-color,rgba(127,127,127,.09));padding:4px}",
   "button{font:inherit;color:inherit;cursor:pointer;background:transparent;border:1px solid transparent;border-radius:10px;padding:8px;min-height:44px;min-width:0}button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}.cars button{white-space:nowrap;border-color:var(--divider-color,#aaa);flex:none}.cars button[aria-pressed=true],.tabs button[aria-selected=true]{background:var(--card-background-color,rgba(127,127,127,.16));color:var(--accent);border-color:var(--accent)}",
-  ".tabs button{display:grid;justify-items:center;align-content:center;font-size:.73rem;gap:3px;padding:6px 2px}.tabs ha-icon{--mdc-icon-size:20px}.page{min-height:260px;touch-action:pan-y;display:grid;gap:12px;align-content:start;min-width:0}",
-  ".hero{border-radius:16px;background:radial-gradient(ellipse at 50% 70%,rgba(127,127,127,.18),transparent 68%),var(--secondary-background-color,rgba(127,127,127,.06));padding:8px;display:grid;place-items:center;min-height:160px}.hero img{width:100%;height:auto;max-height:250px;object-fit:contain;display:block}.hero ha-icon{--mdc-icon-size:106px;opacity:.5;margin:22px}",
+  ".tabs button{display:grid;justify-items:center;align-content:center;font-size:.73rem;gap:3px;padding:6px 2px}.tabs ha-icon{--mdc-icon-size:20px}.page{min-height:260px;touch-action:pan-y pinch-zoom;display:grid;gap:12px;align-content:start;min-width:0}",
+  ".hero{border-radius:16px;background:radial-gradient(ellipse at 50% 70%,rgba(127,127,127,.18),transparent 68%),var(--secondary-background-color,rgba(127,127,127,.06));padding:8px;display:grid;place-items:center;min-height:160px}.hero img{width:100%;height:auto;max-height:250px;object-fit:contain;display:block;pointer-events:none;-webkit-user-drag:none}.hero ha-icon{--mdc-icon-size:106px;opacity:.5;margin:22px}",
   ".chips{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(88px,100%),1fr));gap:7px}.chip{text-align:start;border:1px solid var(--divider-color,#aaa);border-radius:12px;padding:7px;display:grid;gap:3px;min-width:0;align-content:start}.chip ha-icon{color:var(--accent);--mdc-icon-size:18px}.small{color:var(--secondary-text-color,#777);font-size:.75rem;line-height:1.3}.state{font-size:.88rem;font-weight:600;overflow-wrap:anywhere}",
   ".battery{display:grid;gap:9px;border:1px solid var(--divider-color,#aaa);border-radius:16px;padding:13px}.battery-head{display:flex;justify-content:space-between;align-items:end;gap:8px}.big{font-size:2rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums}.right{text-align:right}.bar{height:10px;border-radius:100px;background:var(--divider-color,#ddd);overflow:hidden}.fill{height:100%;background:linear-gradient(90deg,#1689b9,#39b78b);border-radius:100px}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(120px,100%),1fr));gap:8px}.metric{text-align:start;border:1px solid var(--divider-color,#aaa);padding:11px;border-radius:12px;display:grid;gap:6px}.metric-value{font-size:1.1rem;font-weight:650;overflow-wrap:anywhere}",
   ".price-editor{display:grid;grid-template-columns:1fr auto;gap:6px;align-items:center;margin-top:8px}.price-editor .hint{grid-column:1/-1}.price-editor input,.price-editor button{font:inherit;color:inherit;background:var(--card-background-color,#fff);border:1px solid var(--divider-color,#999);border-radius:8px;padding:8px;min-width:0}.price-editor button{color:var(--accent)}",
@@ -668,9 +746,7 @@ class UltraCard extends HTMLElement {
     this.header=elem("div",undefined,"head");this.cars=elem("div",undefined,"cars");this.tabs=elem("div",undefined,"tabs");this.tabs.setAttribute("role","tablist");
     this.panel=elem("div",undefined,"page");this.panel.setAttribute("role","tabpanel");
     this.dots=elem("div",undefined,"dots");body.append(this.header,this.cars,this.tabs,this.panel,this.dots);shell.append(body);root.append(elem("style",ultraCSS),shell);
-    this.panel.addEventListener("pointerdown",e=>{if(e.isPrimary===false||e.button!==0||e.composedPath?.().some(n=>["BUTTON","SUMMARY","TABLE","A","INPUT"].includes(n.tagName)||n.hasAttribute?.("data-no-swipe")))return;this.drag={id:e.pointerId,x:e.clientX,y:e.clientY};});
-    this.panel.addEventListener("pointerup",e=>{const d=this.drag;this.drag=null;if(d&&d.id===e.pointerId){const step=swipeDirection(e.clientX-d.x,e.clientY-d.y);if(step)this.go(this.pageIndex+step);}});
-    for(const kind of ["pointercancel","pointerleave"])this.panel.addEventListener(kind,()=>{this.drag=null;});
+    this.swipe=bindSwipe(this.panel,{onSwipe:step=>{if(step)this.go(this.pageIndex+step);},onSettled:()=>this.update()});
     this.tabs.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();this.go(e.key==="Home"?0:e.key==="End"?ULTRA_PAGES.length-1:this.pageIndex+(e.key==="ArrowRight"?1:-1));this.tabs.children[this.pageIndex]?.focus();});
   }
   static getStubConfig(){return {};}
@@ -757,7 +833,9 @@ class UltraCard extends HTMLElement {
   }
 
   update(){
-    if(!this.config)return;
+    // HA may publish a state while the finger is on a child. Do not remove
+    // that touch target until the gesture settles. The newest hass is kept.
+    if(!this.config||this.swipe?.isActive())return;
     const vehicles=ultraVehicles(this._hass,this.config);
     const group=vehicles.find(g=>g.id===this.selected)??vehicles[0];this.selected=group?.id;
     const key=JSON.stringify([vehicles.map(g=>[g.id,g.name]),this.selected,this.pageIndex]);
@@ -872,7 +950,7 @@ export function registerCards(registry = window.customElements) {
     }
   }
   const studioTag="ev-vehicle-studio";
-  if(!registry.get(studioTag))registry.define(studioTag, createStudioCard({elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,RANGE_BASIS,ULTRA_FIELDS}));
+  if(!registry.get(studioTag))registry.define(studioTag, createStudioCard({elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,RANGE_BASIS,ULTRA_FIELDS,bindSwipe}));
   if(!window.customCards.some(card=>card.type===studioTag))window.customCards.push({type:studioTag,name:"EV Analytics: Studio Dashboard",description:"Premium two-page vehicle overview and controls, charging animation, insights and location",preview:true});
   const tag = "ev-vehicle-ultra";
   if (!registry.get(tag)) registry.define(tag, UltraCard);

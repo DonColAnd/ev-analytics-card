@@ -14,7 +14,7 @@ const registry = new Map();
 globalThis.HTMLElement = Element;
 globalThis.document = { createElement: tag => registry.has(tag) ? new (registry.get(tag))() : new Element() };
 globalThis.window = { customElements: { get: k => registry.get(k), define: (k,v) => registry.set(k,v) } };
-const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities, readTripHistory, compareTemperatures, validateUltra, ultraVehicles, swipeDirection } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
+const { numberOf, readTrip, validateConfig, statisticsConfig, registerCards, autoEntities, readTripHistory, compareTemperatures, validateUltra, ultraVehicles, swipeDirection, bindSwipe } = await import("../custom_components/ev_analytics/ev-analytics-card.js");
 const state = (state, unit_of_measurement, state_class) => ({state, attributes:{unit_of_measurement,state_class}});
 const trip = { distance: "sensor.distance", energy: "sensor.energy", price_per_kwh: .30 };
 const hass = { language:"en", states: {"sensor.distance":state("20","km"),"sensor.energy":state("3600","Wh"),"sensor.soc":state("78","%")} };
@@ -391,4 +391,62 @@ test("Standalone Vehicle Overview can independently hide and restore its range d
   card.setConfig({range:"sensor.range",hide_range_explanation:true});assert.equal(card.details.hidden,true);assert.match(text(card.list),/180 km/);
   card.setConfig({range:"sensor.range",hide_range_explanation:false});assert.equal(card.details.hidden,false);
   assert.ok(C.getConfigForm().schema.some(x=>x.name==="hide_range_explanation"&&x.selector.boolean));
+});
+
+test("Swipe touch path survives pointercancel and claims horizontal gestures exactly once",()=>{
+  const surface=new Element(),steps=[],previews=[],reset=[];
+  const ctl=bindSwipe(surface,{onSwipe:v=>steps.push(v),onDrag:v=>previews.push(v),onReset:()=>reset.push(true)});
+  const touch=(x,y,n=1)=>({identifier:n,clientX:x,clientY:y});
+  const event=(p,path=[])=>({changedTouches:[p],touches:[p],composedPath:()=>path,cancelable:true,preventDefault(){this.prevented=true;},stopPropagation(){this.stopped=true;}});
+  const a=event(touch(220,100));surface.listeners.touchstart(a);
+  assert.ok(ctl.isActive());
+  surface.listeners.pointercancel({pointerType:"touch",pointerId:1});
+  const b=event(touch(145,102));surface.listeners.touchmove(b);
+  assert.ok(b.prevented&&b.stopped);assert.deepEqual(previews,[-75]);
+  surface.listeners.touchend(event(touch(90,103)));
+  assert.deepEqual(steps,[1]);assert.equal(ctl.isActive(),false);
+  surface.listeners.pointerup({pointerType:"touch",pointerId:1,clientX:90,clientY:103});
+  assert.deepEqual(steps,[1]);
+  surface.listeners.touchstart(event(touch(90,100)));
+  surface.listeners.touchmove(event(touch(160,101)));
+  surface.listeners.touchend(event(touch(200,100)));
+  assert.deepEqual(steps,[1,-1]);
+  surface.listeners.touchstart(event(touch(220,100)));
+  surface.listeners.touchmove(event(touch(160,100)));
+  surface.listeners.touchcancel({});
+  assert.equal(ctl.isActive(),false);assert.equal(reset.length,1);assert.deepEqual(steps,[1,-1]);
+});
+
+test("Swipe preserves vertical scroll, pinches, form fields and native maps, and blocks drag clicks",()=>{
+  const surface=new Element(),steps=[];
+  bindSwipe(surface,{onSwipe:v=>steps.push(v)});
+  const t=(x,y,id=1)=>({identifier:id,clientX:x,clientY:y});
+  const e=(p,path=[])=>({changedTouches:[p],touches:[p],composedPath:()=>path,cancelable:true,preventDefault(){this.prevented=true;},stopPropagation(){this.stopped=true;},stopImmediatePropagation(){this.stopped=true;}});
+  surface.listeners.touchstart(e(t(200,100)));
+  const vertical=e(t(196,170));surface.listeners.touchmove(vertical);surface.listeners.touchend(e(t(100,190)));
+  assert.equal(vertical.prevented,undefined);assert.deepEqual(steps,[]);
+  for(const node of [{tagName:"INPUT"},{tagName:"SUMMARY"},{hasAttribute:n=>n==="data-no-swipe"}]){
+    surface.listeners.touchstart(e(t(200,100),[node]));const move=e(t(100,100));surface.listeners.touchmove(move);
+    surface.listeners.touchend(e(t(80,100)));assert.equal(move.prevented,undefined);
+  }
+  surface.listeners.touchstart(e(t(220,100)));const pinch=e(t(200,100));pinch.touches.push(t(180,100,2));surface.listeners.touchmove(pinch);
+  surface.listeners.touchend(e(t(80,100)));assert.deepEqual(steps,[]);
+  surface.listeners.touchstart(e(t(220,100),[{tagName:"BUTTON"}]));
+  surface.listeners.touchmove(e(t(170,100)));surface.listeners.touchend(e(t(90,100)));
+  const click=e(t(90,100));surface.listeners.click(click);assert.ok(click.prevented&&click.stopped);
+  assert.deepEqual(steps,[1]);
+  surface.listeners.touchstart(e(t(90,100),[{tagName:"BUTTON"}]));surface.listeners.touchend(e(t(90,100)));
+  const tap=e(t(90,100));surface.listeners.click(tap);assert.equal(tap.prevented,undefined);
+});
+
+test("Ultra does not replace a touch target during a live HA refresh",()=>{
+  const mk=(key,s,unit)=>({state:String(s),attributes:{unit_of_measurement:unit,ev_analytics_key:key,ev_analytics_vehicle:"a",ev_analytics_name:"BYD"}});
+  const h={...hass,states:{"sensor.a":mk("soc",62,"%"),"sensor.r":mk("range",170,"km")}};
+  const card=new (registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=h;
+  const e=(x,y)=>({touches:[{identifier:1,clientX:x,clientY:y}],changedTouches:[{identifier:1,clientX:x,clientY:y}],preventDefault(){},stopPropagation(){}});
+  card.panel.listeners.touchstart(e(220,100));const original=card.panel.children;
+  card.hass={...h,states:{...h.states,"sensor.a":mk("soc",65,"%")}};
+  assert.equal(card.panel.children,original);assert.match(text(card.panel),/62 %/);
+  card.panel.listeners.touchmove(e(155,102));card.panel.listeners.touchend(e(90,103));
+  assert.equal(card.pageIndex,1);card.go(0);assert.match(text(card.panel),/65 %/);
 });
