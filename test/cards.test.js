@@ -734,3 +734,32 @@ test("Hybrid shows two vehicle ranges including zero, omits unsupported EV estim
  assert.equal(flat(stats.details.card).find(n=>n.attributes.role==="tab"&&n.textContent==="Laden").hidden,false);
  assert.match(text(stats.details.card),/Elektrische Reichweite —/);assert.match(text(stats.details.card),/Verbrennerreichweite 510 km/);
 });
+
+test("Studio two-row navigation preserves section, Insights tab and car swipe across vehicles",()=>{
+ const now=Math.floor(Date.now()/1000);
+ const m=(key,id,value,attrs={})=>({state:String(value),attributes:{ev_analytics_key:key,ev_analytics_vehicle:id,ev_analytics_name:id,...attrs}});
+ const h={...hass,language:"de",states:{"sensor.a":m("soc","BYD",73),"sensor.b":m("vehicle","Ford",0,{ev_analytics_vehicle_type:"phev"}),
+   "sensor.c":m("vehicle","Hybrid",0,{ev_analytics_vehicle_type:"hev"}),
+   "sensor.a_trip":m("trip_history","BYD",1,{trips:[{end:now-1,km:32,kwh:7}]}),
+   "sensor.b_trip":m("trip_history","Ford",1,{trips:[{end:now-1,km:41}]}),
+   "sensor.charge":m("charge_history","BYD",1,{charges:[{end:now-1,record_id:90,source:"evcc",status:"closed",evcc_reported_cost:4.15,estimated_grid_kwh:20,currency:"EUR"}]})}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ const btn=key=>card.sectionButtons.find(x=>x.key===key).b;
+ const findCar=name=>card.cars.children.find(x=>text(x).includes(name));
+ assert.equal(card.sections.hidden,false);assert.equal(btn("auto").attributes["aria-pressed"],"true");
+ assert.equal(card.details.card.hidden,true);assert.equal(card.viewport.hidden,false);
+ card.go(1);
+ btn("insights").listeners.click();assert.equal(card.viewport.hidden,true);assert.equal(card.details.card.hidden,false);
+ assert.match(text(card.details.panel),/Verbrauch je Fahrt/);assert.doesNotMatch(text(card.details.panel),/4,15/);
+ card.details.show("trips");assert.match(text(card.details.panel),/Fahrtenbuch/);
+ findCar("Ford").listeners.click();
+ assert.equal(card.section,"insights");assert.match(text(card.details.panel),/Fahrtenbuch/);assert.match(text(card.details.panel),/41,0 km/);
+ btn("charging").listeners.click();
+ assert.match(text(card.details.panel),/Keine Ladevorgänge/);
+ findCar("Hybrid").listeners.click();assert.equal(card.section,"charging");assert.match(text(card.details.panel),/keinen Ladeanschluss/);
+ findCar("BYD").listeners.click();assert.equal(card.section,"charging");assert.match(text(card.details.panel),/4,15/);
+ btn("auto").listeners.click();assert.equal(card.pageIndex,1);assert.equal(card.viewport.hidden,false);assert.equal(card.details.card.hidden,true);
+ card.setConfig({hide_analytics:true});assert.equal(card.sections.hidden,true);assert.equal(card.section,"auto");assert.equal(card.details,null);
+ const standalone=new (registry.get("ev-studio-statistics"))();standalone.setConfig({vehicle:"sensor.a"});standalone.hass=h;
+ assert.equal(standalone.sections,undefined);standalone.details.show("charges");assert.match(text(standalone.details.panel),/4,15/);
+});

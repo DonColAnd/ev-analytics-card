@@ -50,6 +50,7 @@ const DE={
  "No recorded trips in this period.":"Keine Fahrten in diesem Zeitraum erfasst.",
  "No usable energy data in this period.":"Keine verwendbaren Verbrauchsdaten in diesem Zeitraum.",
  "No charging events in this period.":"Keine Ladevorgänge in diesem Zeitraum erfasst.",
+ "Charging history is not available for a hybrid without a plug.":"Dieses Fahrzeug hat keinen Ladeanschluss und daher keinen Ladeverlauf.",
  "Last trip":"Letzte Fahrt","Last charge":"Letzte Ladung","Charge log":"Ladeverlauf","Trip log":"Fahrtenbuch","Newest first":"Neueste zuerst",
  "Not priced":"Nicht bepreist","Duration":"Dauer","Outdoor temperature":"Außentemperatur","Battery energy":"Akkuenergie","Battery level":"Akkustand","Allocated cost per 100 km":"Zugerechnete Kosten pro 100 km",
  "Cost from the energy mix at the time of the trip.":"Kosten aus dem Energiemix zum Fahrtzeitpunkt.",
@@ -69,7 +70,7 @@ const DE={
  "This value only covers the observed meter interval.":"Der Wert umfasst nur das beobachtete Messintervall.",
 };
 let uid=0;
-export function studioDetails(owner,d){
+export function studioDetails(owner,d,onCharging=null){
  const {mk,action,numberOf,readTripHistory,compareTemperatures,dateText,priceEditor,chargeSource,RANGE_BASIS}=d;
  const lang=()=>owner._hass?.locale?.language||owner._hass?.language||"en";
  const t=s=>String(lang()).startsWith("de")?DE[s]??owner.t(s):s;
@@ -81,17 +82,19 @@ export function studioDetails(owner,d){
  const percent=n=>format(n,"%");
  const mark=(node,key,value)=>node.setAttribute(key,String(value));
  const card=mk("ha-card","studio-details"), head=mk("div","sd-head"), intro=mk("div"), name=mk("span","sd-eyebrow");
+ const heading=mk("h2",undefined,t("Analysis"));
  const summary=mk("div","sd-inner"), kpis=mk("div","sd-kpis"), note=mk("p","sd-muted"), periods=mk("div","sd-period");
- periods.setAttribute("role","group");periods.setAttribute("aria-label",t("Period"));intro.append(name,mk("h2",undefined,t("Analysis")));
+ periods.setAttribute("role","group");periods.setAttribute("aria-label",t("Period"));intro.append(name,heading);
  const tabs=mk("div","sd-tabs"), panel=mk("section","sd-inner sd-panel");const id="ev-details-"+ ++uid;
  panel.setAttribute("id",id);panel.setAttribute("role","tabpanel");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label",t("Statistics"));
- let current=null,currentKey="",days=30,tab="usage",picked=null;
+ let current=null,currentKey="",days=30,tab="usage",picked=null,scope="all",lastInsightsTab="usage";
  const expanded=new Set();
  const tabOpts=[["usage","Consumption"],["trips","Trips"],["charges","Charging"]];
  const tabButtons=tabOpts.map(([key,label])=>{const b=action(t(label),"",()=>show(key,true));b.textContent=t(label);b.setAttribute("role","tab");b.setAttribute("id",id+"-"+key);b.setAttribute("aria-controls",id);return b;});
  tabs.append(...tabButtons);
  tabs.addEventListener("keydown",ev=>{
-  const n=current?.type==="hev"?2:3;
+  if(scope==="charging")return;
+  const n=current?.type==="hev"||scope==="insights"?2:3;
   let i=tabOpts.findIndex(([key])=>key===tab);
   if(ev.key==="ArrowRight")i=(i+1)%n;else if(ev.key==="ArrowLeft")i=(i+n-1)%n;else if(ev.key==="Home")i=0;else if(ev.key==="End")i=n-1;else return;
   ev.preventDefault();show(tabOpts[i][0],true);
@@ -113,8 +116,19 @@ export function studioDetails(owner,d){
   if(unit)v.append(mk("span","sd-unit"," "+unit));
   a.append(mk("span","sd-caption",t(label)),v,mk("small",undefined,foot));return a;};
  const coverage=(n,km,label)=>f(n,1)+" "+t("of")+" "+f(km,1)+" km "+t(label);
- const stay=(next,focus=false)=>{tab=next;tabButtons.forEach((b,i)=>{const on=tabOpts[i][0]===tab;mark(b,"aria-selected",on);b.tabIndex=on?0:-1;if(on&&focus)b.focus?.();});panel.setAttribute("aria-labelledby",id+"-"+tab);};
- function show(next,focus=false,open){if(open)expanded.add(open);stay(next,focus);drawPanel();}
+ const stay=(next,focus=false)=>{tab=next; if(scope==="insights")lastInsightsTab=next;tabButtons.forEach((b,i)=>{const on=tabOpts[i][0]===tab;mark(b,"aria-selected",on);b.tabIndex=on?0:-1;if(on&&focus)b.focus?.();});panel.setAttribute("aria-labelledby",id+"-"+tab);};
+ function show(next,focus=false,open){
+  if(scope==="insights"&&next==="charges"){onCharging?.(open);return;}
+  if(open)expanded.add(open);stay(next,focus);drawPanel();
+ }
+ function setScope(next,open){
+  if(next!=="insights"&&next!=="charging")return;
+  if(open)expanded.add(open);
+  if(scope===next&&!open)return;
+  scope=next;tab=scope==="charging"?"charges":lastInsightsTab;
+  if(current)draw();
+ }
+
  const tripKey=r=>"trip:"+(r.recordId??r.end);
  const chargeKey=r=>"charge:"+(r.record_id??r.end);
  const priced=r=>valid(r.allocatedCost)&&r.allocatedCoverage===100&&r.allocatedCurrency===current.currency;
@@ -126,9 +140,13 @@ export function studioDetails(owner,d){
  function draw(){
   if(!current)return;
   const s=data(),label=current.currency,hybrid=current.type!=="bev";
-  tabButtons[2].hidden=current.type==="hev";
-  tabs.style.gridTemplateColumns=current.type==="hev"?"repeat(2,minmax(0,1fr))":"";
-  if(current.type==="hev"&&tab==="charges")tab="usage";
+  const chargingOnly=scope==="charging";
+  heading.textContent=chargingOnly?t("Charge log"):t("Analysis");
+  kpis.hidden=note.hidden=tabs.hidden=chargingOnly;
+  periods.hidden=chargingOnly&&current.type==="hev";
+  tabButtons[2].hidden=current.type==="hev"||scope==="insights";
+  tabs.style.gridTemplateColumns=tabButtons[2].hidden?"repeat(2,minmax(0,1fr))":"";
+  if(!chargingOnly&&current.type==="hev"&&tab==="charges")tab="usage";
   name.textContent=current.name;
   buttons.forEach((b,i)=>mark(b,"aria-pressed",[7,30,90][i]===days));
   if(hybrid){
@@ -142,13 +160,19 @@ export function studioDetails(owner,d){
     agg("Avg. driving cost",f(s.avgCost,2),label+"/100 km",coverage(s.coveredKm,s.km,"priced")));
   note.textContent=t("Only fully priced trips count toward driving costs. Missing prices are not zero.");
   }
-  stay(tab);drawPanel(s);
+  stay(tab);
+  if(chargingOnly){panel.removeAttribute("role");panel.removeAttribute("aria-labelledby");}
+  else panel.setAttribute("role","tabpanel");
+  drawPanel(s);
  }
  function drawPanel(s=data()){
   if(!current)return;
   if(tab==="usage")usage(s);
   if(tab==="trips")trips(s);
-  if(tab==="charges")charges(s);
+  if(tab==="charges"){
+   if(current.type==="hev")panel.replaceChildren(hint("Charging history is not available for a hybrid without a plug."));
+   else charges(s);
+  }
  }
  function range(){
   const {attrs,hide,values,ids}=current;
@@ -246,9 +270,12 @@ export function studioDetails(owner,d){
    if(!evcc&&gridEst!==null){const e=priceEditor(owner,owner._hass,current.id,"charge",r.record_id,r.price_per_kwh,r.currency,t);if(e)b.append(e);}
    return b;
   });
-  panel.replaceChildren(section("Charge log",s.charges.length+" · "+t("Newest first")),...list,...(!list.length?[hint("No charging events in this period.")]:[]));
+  panel.replaceChildren(scope==="charging"?mk("p","sd-muted",s.charges.length+" · "+t("Newest first")):section("Charge log",s.charges.length+" · "+t("Newest first")),...list,...(!list.length?[hint("No charging events in this period.")]:[]));
  }
- return {card,panel,show,update(group,c,ids,values,attrs){
+ return {card,panel,show,setScope,
+  getNavigation(){return {days,lastInsightsTab};},
+  restoreNavigation(nav){days=nav.days;lastInsightsTab=nav.lastInsightsTab;},
+  update(group,c,ids,values,attrs){
   const h=owner._hass,chargeState=h?.states?.[ids.charge_history],tripState=h?.states?.[ids.trip_history];
   const charges=chargeState&&!["unknown","unavailable"].includes(chargeState.state)&&Array.isArray(chargeState.attributes?.charges)?chargeState.attributes.charges.slice(-40):[];
   const trips=tripState&&!["unknown","unavailable"].includes(tripState.state)?readTripHistory(h,ids.trip_history):[];
