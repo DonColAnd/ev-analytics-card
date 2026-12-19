@@ -115,6 +115,8 @@ class RangeLearner:
                                 "ended_at": round(before.get("off_since") or now),
                                 "minutes": round(duration / 60, 1) if duration is not None else None,
                                 "kwh": round(energy, 3) if energy is not None and qualified else None}
+                if qualified and start_soc is not None and drop is not None:
+                    self.pending.update(start_soc=start_soc, end_soc=start_soc-drop)
                 if getattr(tracker,"last_trip_id",None) is not None:
                     self.pending["record_id"]=tracker.last_trip_id
                 if qualified and getattr(tracker, "last_trip_efficiency", None) is not None:
@@ -139,7 +141,7 @@ class RangeLearner:
             while rid in used: rid+=1
             record = {"record_id":rid,"end": trip["ended_at"], "km": round(km, 1), "min": trip.get("minutes"),
                       "kwh": trip.get("kwh"), "temp_c": temp}
-            for key in ("efficiency","price_per_kwh","currency","cost","price_source"):
+            for key in ("efficiency","price_per_kwh","currency","cost","price_source","start_soc","end_soc"):
                 if trip.get(key) is not None:
                     record[key]=trip[key]
             self.trips = (self.trips + [record])[-MAX_TRIPS:]

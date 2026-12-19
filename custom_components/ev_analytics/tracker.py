@@ -97,7 +97,7 @@ class Tracker:
         # Observed meter energy can omit the first/last interval; never call it a full bill.
         # The complete-session cost is always an estimate even when meter data exists.
         cost = estimated_grid * session["price"] if estimated_grid is not None and session["price"] is not None else None
-        if stored is None and meter is None and not session.get("evcc_reported_cost"):
+        if stored is None and meter is None and session.get("evcc_reported_cost") is None:
             return None
         return {"record_id": session["record_id"], "start": session["start"], "start_exact":session.get("start_exact",session["start"]), "end": session["end"], "km": session["km"],
                 "source": session["source"], "status": session["status"],
@@ -112,6 +112,7 @@ class Tracker:
                 "efficiency": session["efficiency"], "capacity_kwh":session["capacity"],
                 "evcc_reported_cost": session.get("evcc_reported_cost"),
                 "evcc_reported_rate": session.get("evcc_reported_rate"),
+                "evcc_pv_share": session.get("evcc_pv_share"),
                 "tariff_cost":session.get("tariff_cost") if session.get("tariff_known") else None,
                 "tariff_method":("observed" if session.get("tariff_known") else "unpriced") if "tariff_known" in session else None}
 
@@ -157,7 +158,7 @@ class Tracker:
 
     def _observe_charge(self, *, now, km, soc, ignition, phone, charging, wall_charging,
                         wall_connected, plug, wall_for_vehicle, meter, home_price, other_price, efficiency, currency,
-                        session_cost=None, session_rate=None, cost_at=None, rate_at=None):
+                        session_cost=None, session_rate=None, cost_at=None, rate_at=None, pv_share=None, pv_at=None):
         explicit_home = wall_charging is True and wall_for_vehicle and wall_connected is not False
         explicit_vehicle = charging is True
         explicit = explicit_home or explicit_vehicle
@@ -255,6 +256,10 @@ class Tracker:
                     if currency==active["currency"] and valid(value,-1000000,1000000) and valid(updated,capture_after):
                         if not (value==0 and active.get(key) not in (0,None) and wall_charging is not True):
                             active[key] = value
+                if valid(pv_share, 0, 100) and valid(pv_at, max(capture_after, active.get("start_exact", active["start"]), active.get("pv_capture_after", 0)), now):
+                    # Ignore a zero reset while charging is paused or complete.
+                    if wall_charging is True or pv_share != 0:
+                        active["evcc_pv_share"] = pv_share
                 if valid(meter) and valid(active["meter_last"]) and active["meter_good"]:
                     delta = meter - active["meter_last"]
                     if delta < 0:
@@ -293,7 +298,8 @@ class Tracker:
                 wall_charging=None, wall_connected=None, plug=None,
                 wall_for_vehicle=False, grid_total=None, home_price=None,
                 other_price=None, driving_price=None, efficiency=.9, currency="EUR",
-                session_cost=None, session_rate=None, cost_at=None, rate_at=None, opening_rate=None):
+                session_cost=None, session_rate=None, cost_at=None, rate_at=None, opening_rate=None,
+                pv_share=None, pv_at=None):
         if not valid(km):
             km = None
         if not valid(soc, 0, 100):
@@ -309,7 +315,8 @@ class Tracker:
             charging=charging, wall_charging=wall_charging, wall_connected=wall_connected,
             plug=plug, wall_for_vehicle=wall_for_vehicle, meter=meter, home_price=home_price,
             other_price=other_price, efficiency=efficiency, currency=currency,
-            session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at)
+            session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
+            pv_share=pv_share, pv_at=pv_at)
 
         active_signal = ignition is True or phone is True
         stopped_signal = ignition is False and (phone is not True or explicit)

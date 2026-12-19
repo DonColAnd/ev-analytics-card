@@ -250,7 +250,7 @@ async def main():
             assert "latitude" not in reports()["soc"].attributes and "longitude" not in reports()["soc"].attributes
             trip=reports()["trip_history"].attributes["trips"][0]
             assert {"end","km","min","kwh","temp_c"} <= set(trip) and trip["km"]==27 and trip["temp_c"]==4,trip
-            assert trip["kwh"]>0
+            assert trip["kwh"]>0 and trip["start_soc"]>trip["end_soc"],trip
             assert reports()["range"].attributes["soc_updated"] and reports()["range"].attributes["odometer_updated"]
             await hass.config_entries.async_reload(entry.entry_id)
             await hass.async_block_till_done()
@@ -311,10 +311,12 @@ async def main():
             hass.states.async_set("binary_sensor.smoke_evcc_charging","on")
             await ready(lambda: runtime.tracker.charge_session is not None)
             hass.states.async_set("sensor.smoke_evcc_cost","2.20",{"unit_of_measurement":hass.config.currency})
+            hass.states.async_set("sensor.smoke_evcc_solar","35",{"unit_of_measurement":"%"})
             hass.states.async_set("sensor.smoke_evcc_rate",".19",{"unit_of_measurement":hass.config.currency+"/kWh"})
             hass.states.async_set("sensor.smoke_evcc_total","112000",{"unit_of_measurement":"Wh","state_class":"total_increasing"})
             hass.states.async_set("sensor.smoke_soc","83",{"unit_of_measurement":"%"})
-            await ready(lambda: runtime.values["last_charge_grid"]==12)
+            await ready(lambda: runtime.values["last_charge_grid"]==12 and runtime.values["charges"][-1]["evcc_pv_share"]==35)
+            assert runtime.values["charges"][-1]["analytics_cost"]==2.2,runtime.values["charges"][-1]
             assert runtime.values["charge_reference_source"]=="evcc" and runtime.values["last_charge_stored"]==7.48
             assert runtime.values["last_charge_observed_cost"]==3.6 and runtime.values["last_charge_cost"]==2.49
             assert runtime.values["last_charge_evcc_reported_cost"]==2.2 and runtime.values["last_charge_evcc_reported_rate"]==.19

@@ -133,6 +133,7 @@ export function readTripHistory(hass, entity) {
     if (end === null || end <= 0 || !Number.isFinite(new Date(end * 1000).getTime()) || km === null || km <= 0) return null;
     return {
       end, km, recordId: numberOf(trip.record_id),
+      startSoc:numberOf(trip.start_soc), endSoc:numberOf(trip.end_soc),
       min: minutes !== null && minutes >= 0 ? minutes : null,
       kwh: kwh !== null && kwh > 0 ? kwh : null,
       temp: temp !== null && temp >= -60 && temp <= 65 ? temp : null,
@@ -191,27 +192,27 @@ const css = [
 ].join("\n");
 
 
-function priceEditor(owner,hass,entryId,recordType,recordId,existing,currency){
+function priceEditor(owner,hass,entryId,recordType,recordId,existing,currency,translate=s=>s){
   if(typeof hass?.callService!=="function"||typeof entryId!=="string"||!entryId||!Number.isInteger(recordId)||recordId<=0)return null;
   owner.priceDrafts??=new Map();
   const key=JSON.stringify([entryId,recordType,recordId]);
-  const box=elem("div",undefined,"price-editor"), input=elem("input"), button=elem("button","Save price"), feedback=elem("span",undefined,"hint");
+  const box=elem("div",undefined,"price-editor"), input=elem("input"), button=elem("button",translate("Save price")), feedback=elem("span",undefined,"hint");
   input.type="number";input.min="0";input.max="10";input.step="0.001";input.inputMode="decimal";
-  input.setAttribute("aria-label","Electricity price per grid kWh");input.placeholder="Price / kWh";
+  input.setAttribute("aria-label",translate("Electricity price per grid kWh"));input.placeholder=translate("Price / kWh");
   const draft=owner.priceDrafts.get(key);
   input.value=draft??(numberOf(existing)===null?"":String(existing));
   input.addEventListener("input",()=>owner.priceDrafts.set(key,input.value));
   button.type="button";button.addEventListener("click",async()=>{
     const price=numberOf(input.value);
-    if(price===null||price<0||price>10){feedback.textContent="Enter a price from 0 to 10.";return;}
-    button.disabled=true;feedback.textContent="Saving…";
+    if(price===null||price<0||price>10){feedback.textContent=translate("Enter a price from 0 to 10.");return;}
+    button.disabled=true;feedback.textContent=translate("Saving…");
     try{
       await (owner._hass??hass).callService("ev_analytics","set_record_price",{entry_id:entryId,record_type:recordType,record_id:recordId,price_per_kwh:price});
-      owner.priceDrafts.delete(key);feedback.textContent="Saved";
-    }catch{feedback.textContent="Could not save this price. Check that the record still exists and has an energy estimate.";}
+      owner.priceDrafts.delete(key);feedback.textContent=translate("Saved");
+    }catch{feedback.textContent=translate("Could not save this price. Check that the record still exists and has an energy estimate.");}
     finally{button.disabled=false;}
   });
-  box.append(elem("div","Electricity price ("+(currency??hass.config?.currency??"currency")+"/kWh)","hint"),input,button,feedback);
+  box.append(elem("div",translate("Electricity price")+" ("+(currency??hass.config?.currency??"currency")+"/kWh)","hint"),input,button,feedback);
   return box;
 }
 
@@ -970,7 +971,7 @@ export function registerCards(registry = window.customElements) {
     }
   }
   const studioTag="ev-vehicle-studio";
-  if(!registry.get(studioTag))registry.define(studioTag, createStudioCard({elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,RANGE_BASIS,ULTRA_FIELDS,bindSwipe}));
+  if(!registry.get(studioTag))registry.define(studioTag, createStudioCard({elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe}));
   if(!window.customCards.some(card=>card.type===studioTag))window.customCards.push({type:studioTag,name:"EV Analytics: Studio Dashboard",description:"Premium two-page vehicle overview and controls, charging animation, insights and location",preview:true});
   const tag = "ev-vehicle-ultra";
   if (!registry.get(tag)) registry.define(tag, UltraCard);

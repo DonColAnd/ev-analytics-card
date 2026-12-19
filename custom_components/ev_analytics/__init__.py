@@ -25,6 +25,7 @@ from .polling_policy import POLL_ENABLED, POLL_MODE
 
 PLATFORMS = [Platform.SENSOR]
 CARD_URL = "/ev_analytics/ev-analytics-card.js"
+EVCC_PV_SHARE = "evcc_pv_share"
 
 
 class Runtime:
@@ -120,7 +121,7 @@ class Runtime:
         return {"source_odometer": self.data[ODOMETER], "source_soc": self.data[SOC],
                 "source_ignition": self.data[IGNITION], "data": asdict(self.tracker),
                 "temperature_source": self.data.get(OUTDOOR_TEMP), "learning": asdict(self.learner),
-                "grid_source": self.data.get(EVCC_GRID_TOTAL), "cost_source": self.data.get(EVCC_SESSION_COST), "rate_source": self.data.get(EVCC_SESSION_RATE), "wall_identity": [self.data.get(EVCC_VEHICLE), self.data.get(EVCC_VALUE)]}
+                "grid_source": self.data.get(EVCC_GRID_TOTAL), "cost_source": self.data.get(EVCC_SESSION_COST), "rate_source": self.data.get(EVCC_SESSION_RATE), "pv_source": self.data.get(EVCC_PV_SHARE), "wall_identity": [self.data.get(EVCC_VEHICLE), self.data.get(EVCC_VALUE)]}
 
     @callback
     def refresh(self, _event=None):
@@ -136,6 +137,15 @@ class Runtime:
         wall_charging = self.switch(EVCC_CHARGING)
         session_cost,cost_at = self.evcc_money(EVCC_SESSION_COST)
         session_rate,rate_at = self.evcc_money(EVCC_SESSION_RATE,rate=True)
+        pv_state = self.state(EVCC_PV_SHARE)
+        pv_share = None
+        if pv_state and pv_state.attributes.get("unit_of_measurement") in (None, "", "%"):
+            try:
+                raw_pv_share = float(pv_state.state)
+                if valid(raw_pv_share, 0, 100):
+                    pv_share = raw_pv_share
+            except (ValueError, TypeError):
+                pass
         values = self.tracker.observe(
             now=now, km=km, soc=soc, ignition=self.switch(IGNITION),
             phone=self.switch(PHONE) is True or (self.poller is not None and self.poller.phone() is True),
@@ -147,6 +157,7 @@ class Runtime:
             opening_rate=self.data.get(OPENING_PRICE),
             efficiency=self.data.get(CHARGE_EFFICIENCY,90)/100,
             currency=self.hass.config.currency, session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
+            pv_share=pv_share, pv_at=pv_state.last_updated.timestamp() if pv_share is not None else None,
         )
         self.learner.observe(before, self.tracker, now, km, soc, temperature,
                              charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
@@ -164,6 +175,8 @@ class Runtime:
                                       "allocated_cost_per_km":round(a["cost_per_km"],4) if a["cost_per_km"] is not None else None,
                                       "allocated_coverage":round(a["coverage"]*100,1) if a["coverage"] is not None else None,
                                       "allocated_currency":self.tracker.ledger["currency"]} if a else {})})
+        # Reuse the ledger tariff priority, without altering persisted records.
+        values["charges"] = [{**r, "analytics_cost": cost_ledger.charge_value(r)[0]} for r in values["charges"]]
         values.update(trip_history=len(trips), trips=trips,
                       odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
                       soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
@@ -188,6 +201,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     await hass.http.async_register_static_paths([
         StaticPathConfig(CARD_URL, str(Path(__file__).parent / "ev-analytics-card.js"), False),
         StaticPathConfig("/ev_analytics/studio-card.js", str(Path(__file__).parent / "studio-card.js"), False),
+        StaticPathConfig("/ev_analytics/studio-details.js", str(Path(__file__).parent / "studio-details.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
     add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.6")
@@ -282,12 +296,15 @@ async def async_setup_entry(hass, entry):
             or saved.get("rate_source") != entry.data.get(EVCC_SESSION_RATE)
             or saved.get("wall_identity") != [entry.data.get(EVCC_VEHICLE), entry.data.get(EVCC_VALUE)]):
         tracker._finish_charge()
+    if tracker.charge_session and saved.get("pv_source") != entry.data.get(EVCC_PV_SHARE):
+        tracker.charge_session.pop("evcc_pv_share", None)
+        tracker.charge_session["pv_capture_after"] = dt_util.utcnow().timestamp()
     learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
     runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner)
     runtime.refresh()
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN][entry.entry_id] = runtime
-    entries = {entry.data[k] for k in SIGNALS if entry.data.get(k)}
+    entries = {entry.data[k] for k in (*SIGNALS, EVCC_PV_SHARE) if entry.data.get(k)}
     entry.async_on_unload(async_track_state_change_event(hass, entries, runtime.refresh))
     entry.async_on_unload(async_track_time_interval(hass, runtime.refresh, timedelta(seconds=30)))
     if runtime.poller is not None:

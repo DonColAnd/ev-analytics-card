@@ -376,11 +376,11 @@ test("Studio hides only its range explanation, not forecast, battery, controls, 
   const mk=(key,id,value,unit,attrs={})=>({state:String(value),attributes:{ev_analytics_key:key,ev_analytics_vehicle:id,ev_analytics_name:id,unit_of_measurement:unit,...attrs}});
   const h={...hass,states:{"sensor.a":mk("soc","A",75,"%"),"sensor.b":mk("soc","B",40,"%"),"sensor.ra":mk("range","A",200,"km",{range_basis:"learned",full_range:267}),"sensor.rb":mk("range","B",120,"km",{range_basis:"starting_value",full_range:300})}};
   const C=registry.get("ev-vehicle-studio"),card=new C();card.setConfig({});card.hass=h;
-  assert.doesNotMatch(text(card.overview),/Why this range/);assert.match(text(card.overview),/200 km/);assert.match(text(card.rangePanel),/Why this range/);
-  card.setConfig({hide_range_explanation:true});assert.doesNotMatch(text(card.rangePanel),/Why this range/);assert.match(text(card.rangePanel),/267 km/);
-  assert.equal(card.track.children.length,2);assert.equal(card.childCards.length,2);
-  card.cars.children[1].listeners.click();assert.doesNotMatch(text(card.rangePanel),/Why this range/);assert.match(text(card.rangePanel),/300 km/);
-  card.setConfig({hide_range_explanation:false});assert.match(text(card.rangePanel),/Why this range/);
+  assert.doesNotMatch(text(card.overview),/Why this range/);assert.match(text(card.overview),/200 km/);assert.match(text(card.details.panel),/Why this range/);
+  card.setConfig({hide_range_explanation:true});assert.doesNotMatch(text(card.details.panel),/Why this range/);assert.match(text(card.details.panel),/267 km/);
+  assert.equal(card.track.children.length,2);assert.equal(card.extras.children.length,1);
+  card.cars.children[1].listeners.click();assert.doesNotMatch(text(card.details.panel),/Why this range/);assert.match(text(card.details.panel),/300 km/);
+  card.setConfig({hide_range_explanation:false});assert.match(text(card.details.panel),/Why this range/);
   assert.ok(C.getConfigForm().schema.some(x=>x.name==="hide_range_explanation"&&x.selector.boolean));
 });
 
@@ -656,4 +656,46 @@ test("Studio places the persistent SOC label inside the track and rounded range 
  assert.equal(card.bar.attributes["aria-valuenow"],"0");assert.equal(card.central.attributes["data-state"],"active");
  card.hass={...h,states:{...h.states,"sensor.a":mk("soc","unavailable","%"),"sensor.r":mk("range","unavailable","km")}};
  assert.equal(card.socText.textContent,"—");assert.equal(card.rangeText.textContent,"—");assert.equal(card.bar.attributes["aria-valuenow"],undefined);
+});
+
+test("Studio periods exclude future and old records, weight by distance, and omit unknown or mixed-currency costs",async()=>{
+  const {detailSummary}=await import("../custom_components/ev_analytics/studio-details.js");
+  const now=1800000000,day=86400,p=(age,km,kwh,cost,coverage=100,currency="EUR")=>({end:now-age*day,km,kwh,allocatedCost:cost,allocatedCoverage:coverage,allocatedCurrency:currency});
+  const kept=[p(1,60,18,0),p(4,40,4,8),p(5,20,2,null),p(6,25,null,5,50),p(7,10,2,2,100,"USD")];
+  const ts=[...kept,p(9,50,5,4),p(60,200,30,7),p(-1,200,20,5),p(0,0,20,5)];
+  const cs=[{end:now},{end:now-12*day},{end:now+1},{end:null}];
+  const s=detailSummary(ts,cs,7,now,"EUR");
+  assert.deepEqual(s.trips,kept);assert.equal(s.km,155);assert.equal(s.energyKm,130);assert.equal(s.avg,20);
+  assert.equal(s.coveredKm,100);assert.equal(s.avgCost,8);assert.equal(s.charges.length,1);
+  assert.equal(detailSummary(ts,cs,30,now,"EUR").trips.length,6);
+  assert.equal(detailSummary(ts,cs,90,now,"EUR").trips.length,7);
+  const none=detailSummary([p(1,50,null,null)],[],7,now,"EUR");assert.equal(none.avg,null);assert.equal(none.avgCost,null);
+  assert.equal(detailSummary([p(1,50,8,0)],[],7,now,"EUR").avgCost,0);
+});
+test("Studio details keeps periods, taps, ownership and price edits on the selected car",async()=>{
+  const now=Math.floor(Date.now()/1000),mk=(key,id,s,attrs={})=>({state:String(s),attributes:{ev_analytics_key:key,ev_analytics_vehicle:id,ev_analytics_name:id,...attrs}});
+  const id=now*1000;let sent;
+  const h={...hass,language:"de",config:{currency:"EUR"},callService:(domain,service,data)=>{sent={domain,service,data};return Promise.resolve();},states:{
+   "sensor.a":mk("soc","A",75),"sensor.b":mk("soc","B",40),
+   "sensor.la":mk("trip_history","A",2,{trips:[{record_id:id-1,end:now-8*86400,km:48,kwh:9},{record_id:id,end:now-1,km:32,kwh:7,start_soc:84,end_soc:74,allocated_cost:3,allocated_coverage:100,allocated_currency:"EUR"}]}),
+   "sensor.lb":mk("trip_history","B",1,{trips:[{end:now-1,km:111,kwh:25}]}),
+   "sensor.ca":mk("charge_history","A",1,{charges:[{end:now-2,record_id:id+1,source:"soc_inferred",status:"closed",start_soc:30,end_soc:60,stored_kwh:20,estimated_grid_kwh:22,analytics_cost:null,currency:"EUR"}]})
+  }};
+  const flatten=n=>[n,...n.children.flatMap(flatten)];
+  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+  const detail=card.details;
+  assert.match(text(detail.card),/80\s+km/);assert.match(text(detail.panel),/Verbrauch je Fahrt/);
+  const seven=flatten(detail.card).find(n=>n.textContent==="7 Tage");seven.listeners.click();
+  assert.match(text(detail.card),/32\s+km/);assert.doesNotMatch(text(detail.card),/80\s+km/);
+  flatten(detail.panel).find(n=>n.attributes["aria-label"]==="Letzte Fahrt").listeners.click();
+  assert.match(text(detail.panel),/84 % → 74 %/);assert.match(text(detail.panel),/Energiemix/);
+  detail.show("charges");assert.match(text(detail.panel),/Geschätzte Ladeverluste/);
+  const input=flatten(detail.panel).find(n=>n.type==="number");input.value="0.5";input.listeners.input();
+  await flatten(detail.panel).find(n=>n.textContent==="Preis speichern").listeners.click();
+  assert.equal(sent.domain,"ev_analytics");assert.equal(sent.service,"set_record_price");assert.deepEqual(sent.data,{entry_id:"A",record_type:"charge",record_id:id+1,price_per_kwh:.5});
+  const changed=structuredClone(h.states);changed["sensor.ca"].attributes.charges[0].analytics_cost=11;
+  card.hass={...h,states:changed};
+  assert.match(text(detail.panel),/11,00/);assert.equal(card.details,detail);
+  card.cars.children[1].listeners.click();assert.match(text(card.details.card),/111\s+km/);assert.doesNotMatch(text(card.details.card),/32 km|11,00/);
+  assert.equal(card.track.children.length,2);
 });

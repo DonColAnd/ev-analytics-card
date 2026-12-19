@@ -1,0 +1,245 @@
+/* Studio details: presentation of retained, vehicle-scoped Home Assistant records. */
+const DAY=86400;
+const positive=n=>typeof n==="number"&&Number.isFinite(n)&&n>0;
+const valid=n=>typeof n==="number"&&Number.isFinite(n);
+const byNewest=(a,b)=>b.end-a.end;
+const isIn=(end,cutoff,now)=>positive(end)&&end>=cutoff&&end<=now;
+const total=(xs,key)=>xs.reduce((n,x)=>n+x[key],0);
+
+// Allocated driving cost and estimated charging cost are different measures.
+// Do not mix currencies, assume missing prices are zero, or coerce missing kWh.
+export function detailSummary(trips,charges,days,now,currency){
+ const cutoff=now-days*DAY;
+ const allTrips=trips.filter(t=>isIn(t.end,cutoff,now)&&positive(t.km)).sort(byNewest);
+ const measured=allTrips.filter(t=>positive(t.kwh));
+ const priced=allTrips.filter(t=>valid(t.allocatedCost)&&t.allocatedCurrency===currency&&t.allocatedCoverage===100);
+ const km=total(allTrips,"km"),coveredKm=total(priced,"km"),energyKm=total(measured,"km");
+ return {trips:allTrips,charges:charges.filter(c=>c&&isIn(c.end,cutoff,now)).sort(byNewest),km,coveredKm,energyKm,
+  avg:energyKm?100*total(measured,"kwh")/energyKm:null,
+  avgCost:coveredKm?100*total(priced,"allocatedCost")/coveredKm:null,
+  measured};
+}
+
+export const DETAIL_CSS=`
+.studio-details{--stat-accent:var(--primary-color,#7ab7eb);--stat-muted:var(--secondary-text-color,#8492a2);--stat-line:var(--divider-color,#8492a24b);--stat-tint:color-mix(in srgb,var(--stat-accent) 9%,transparent);--stat-green:var(--success-color,#65b9a2);border:1px solid var(--stat-line)}
+.sd-inner{padding:clamp(12px,4cqw,24px);min-width:0}.sd-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}.sd-head h2{margin:2px 0 0;font-size:clamp(1.45rem,6cqw,2rem);line-height:1.04;letter-spacing:-.04em}.sd-eyebrow,.sd-caption{display:block;color:var(--stat-muted);font-size:.7rem;font-weight:650;letter-spacing:.065em;text-transform:uppercase;overflow-wrap:anywhere}
+.sd-period{display:flex;gap:2px;padding:2px;border:1px solid var(--stat-line);border-radius:11px;background:var(--panel)}.sd-period button{border-radius:8px;white-space:nowrap;padding:4px 9px;font-size:.74rem;min-height:44px}.sd-period [aria-pressed=true]{background:var(--stat-tint);color:var(--primary-text-color);font-weight:690}
+.sd-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--stat-line);background:var(--stat-tint);border-radius:15px;margin-bottom:8px;overflow:hidden}.sd-kpi{padding:clamp(7px,2.4cqw,14px);min-width:0}.sd-kpi+.sd-kpi{border-left:1px solid var(--stat-line)}
+.sd-kpi strong{display:block;font-size:clamp(1.1rem,5.5cqw,1.9rem);line-height:1.1;letter-spacing:-.04em;font-variant-numeric:tabular-nums;margin:5px 0;overflow-wrap:anywhere}.sd-kpi .sd-unit{font-size:.69rem;color:var(--stat-muted);letter-spacing:0;font-weight:600}.sd-kpi:last-child strong{color:var(--primary-text-color)}
+.sd-muted,.sd-kpi small{display:block;color:var(--stat-muted);font-size:.76rem;line-height:1.35;overflow-wrap:anywhere}.sd-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:0 10px;border-block:1px solid var(--stat-line);background:var(--stat-tint)}.sd-tabs button{font-weight:650;border-bottom:2px solid transparent;padding:8px 3px;overflow-wrap:anywhere}.sd-tabs [aria-selected=true]{border-bottom-color:var(--stat-accent)}
+.sd-panel h3{margin:0 0 3px;font-size:1.06rem;line-height:1.2}.sd-section-head{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px}.sd-legend{display:flex;gap:5px;align-items:center;color:var(--stat-muted);font-size:.72rem;text-align:right}.sd-legend:before{content:"";width:13px;border-top:2px dashed var(--stat-accent);flex:none}
+.sd-chart{display:grid;grid-template-columns:30px minmax(0,1fr);gap:4px;margin:6px 0}.sd-axis{display:flex;flex-direction:column;justify-content:space-between;text-align:right;padding-right:2px;font-size:.68rem;color:var(--stat-muted)}.sd-plot{isolation:isolate;position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(24px,1fr);gap:3px;align-items:end;min-height:clamp(120px,28cqw,175px);height:clamp(120px,28cqw,175px);min-width:0;overflow-x:auto;background:repeating-linear-gradient(to top,var(--stat-line) 0 1px,transparent 1px 33.333%);padding-inline:1px}
+.sd-bar{position:relative;border-radius:4px 4px 0 0;background:linear-gradient(180deg,var(--stat-accent),color-mix(in srgb,var(--stat-accent) 48%,transparent));height:var(--height);min-height:0;padding:0;opacity:.72}.sd-bar:hover,.sd-bar[aria-pressed=true]{opacity:1}.sd-bar[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--primary-text-color)}.sd-average{position:absolute;inset:auto 0 var(--y);border-top:2px dashed var(--stat-accent);pointer-events:none;z-index:1}.sd-dates{display:flex;justify-content:space-between;gap:5px;margin-left:34px}.sd-selection{background:var(--stat-tint);padding:7px 10px;border-radius:9px;margin:9px 0;color:var(--primary-text-color);font-size:.8rem}
+.sd-mini{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:12px 0}.sd-mini button{display:grid;gap:2px;text-align:start;padding:8px 9px;border-radius:11px;background:var(--panel);border:1px solid var(--stat-line);font-weight:650;font-size:.83rem;overflow-wrap:anywhere}.sd-mini button:hover{border-color:var(--stat-accent)}
+.sd-panel details{padding:9px 0;border-top:1px solid var(--stat-line)}.sd-panel summary{cursor:pointer;min-height:44px;align-content:center}.sd-row{display:flex;justify-content:space-between;align-items:center;gap:6px;padding:3px 1px 3px 13px;list-style:none;position:relative}.sd-row::-webkit-details-marker{display:none}.sd-row:before{content:"›";position:absolute;left:1px;color:var(--stat-accent)}details[open]>.sd-row:before{transform:rotate(90deg)}.sd-row .sd-muted{margin-top:2px}.sd-right{text-align:end;font-variant-numeric:tabular-nums;max-width:45%;overflow-wrap:anywhere}
+.sd-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:7px 0;padding:10px;background:var(--panel);border-radius:11px}.sd-data>*{min-width:0;font-size:.78rem;overflow-wrap:anywhere}.sd-data b{display:block;color:var(--primary-text-color);font-size:.86rem}.sd-panel .price-editor{margin-top:8px}.sd-region-note{margin-top:10px}
+@container ev-studio (max-width:410px){.sd-kpi .sd-unit{display:block;margin-top:3px}.sd-kpi .sd-caption{letter-spacing:0;font-size:.63rem}.sd-kpi strong{font-size:clamp(1.02rem,6.6cqw,1.35rem)}.sd-kpi{padding-inline:7px}.sd-period button{padding-inline:7px}}
+`;
+
+const DE={
+ "Analysis":"Auswertung","7 days":"7 Tage","30 days":"30 Tage","90 days":"90 Tage","Period":"Zeitraum",
+ "Distance":"Strecke","Avg. use":"Ø Verbrauch","Avg. driving cost":"Ø Fahrtkosten","Consumption":"Verbrauch",
+ "Trips":"Fahrten","Charging":"Laden","Statistics":"Statistik","trips":"Fahrten","priced":"bepreist","with energy data":"mit Energiedaten",
+ "Save price":"Preis speichern","Electricity price per grid kWh":"Strompreis pro bezogener kWh","Price / kWh":"Preis pro kWh","Enter a price from 0 to 10.":"Gib einen Preis von 0 bis 10 ein.","Saving…":"Wird gespeichert…","Saved":"Gespeichert","Could not save this price. Check that the record still exists and has an energy estimate.":"Preis konnte nicht gespeichert werden. Prüfe, ob der Eintrag noch existiert und eine Energieschätzung enthält.","Electricity price":"Strompreis",
+ "of":"von","Distance weighted":"Nach Strecke gewichtet","Consumption by trip":"Verbrauch je Fahrt","Tap a bar for details":"Balken antippen für Details",
+ "Only fully priced trips count toward driving costs. Missing prices are not zero.":"Nur vollständig bepreiste Fahrten zählen zu den Fahrtkosten. Fehlende Preise sind nicht 0 €.",
+ "Limited to the last 40 retained trips and 40 charging records.":"Die Auswertung berücksichtigt bis zu 40 gespeicherte Fahrten und 40 Ladevorgänge.",
+ "No recorded trips in this period.":"Keine Fahrten in diesem Zeitraum erfasst.",
+ "No usable energy data in this period.":"Keine verwendbaren Verbrauchsdaten in diesem Zeitraum.",
+ "No charging events in this period.":"Keine Ladevorgänge in diesem Zeitraum erfasst.",
+ "Last trip":"Letzte Fahrt","Last charge":"Letzte Ladung","Charge log":"Ladeverlauf","Trip log":"Fahrtenbuch","Newest first":"Neueste zuerst",
+ "Not priced":"Nicht bepreist","Duration":"Dauer","Outdoor temperature":"Außentemperatur","Battery energy":"Akkuenergie","Battery level":"Akkustand","Allocated cost per 100 km":"Zugerechnete Kosten pro 100 km",
+ "Cost from the energy mix at the time of the trip.":"Kosten aus dem Energiemix zum Fahrtzeitpunkt.",
+ "A reliable cost is missing for at least part of this trip.":"Für mindestens einen Teil dieser Fahrt fehlt ein belastbarer Preis.",
+ "Replacement cost estimate":"Geschätzte Wiederbeschaffungskosten","Battery and driving totals":"Akku- und Fahrtsummen",
+ "Battery energy price":"Akku-Mischpreis","Battery energy value":"Wert der Akkuenergie","Total driving energy":"Erfasste Fahrenergie gesamt",
+ "Battery price coverage":"Bepreiste Akkuenergie","Lifetime allocated driving cost":"Zugerechnete Fahrtkosten gesamt",
+ "Cold / warm comparison":"Kalt-/Warmvergleich","Cold":"Kalt","Warm":"Warm","Comparable trip distances only. Cold: up to 5 °C. Warm: 15 °C and above.":"Nur ähnliche Fahrtstrecken. Kalt: bis 5 °C. Warm: ab 15 °C.",
+ "This period needs at least three cold and three warm trips of a similar distance.":"Für den Vergleich braucht es im Zeitraum mindestens drei kalte und drei warme Fahrten ähnlicher Länge.",
+ "Range forecast":"Reichweitenprognose","Range at 100%":"Reichweite bei 100 %","Predicted use":"Verbrauchsprognose","Why this range?":"Warum diese Reichweite?",
+ "Learning samples":"Lernfahrten","Similar-temperature samples":"Fahrten bei ähnlicher Temperatur","Charge reference":"Ladereferenz",
+ "EVCC session":"EVCC-Ladevorgang","Other charging":"Ladung ohne EVCC","In progress":"Läuft noch","Battery gain (estimated)":"Akku-Zuwachs (geschätzt)",
+ "Observed grid energy":"Gemessene Ladeenergie","Estimated grid energy":"Geschätzte Ladeenergie","Estimated losses":"Geschätzte Ladeverluste",
+ "EVCC reported cost":"EVCC-Gesamtkosten","EVCC reported rate":"EVCC-Durchschnittspreis","PV share · EVCC":"PV-Anteil · EVCC",
+ "Charging cost estimate":"Geschätzte Ladekosten","Estimated cost, not a billing record.":"Geschätzte Kosten, kein Abrechnungsbeleg.",
+ "Reported by EVCC. Charging losses are not added a second time.":"Von EVCC gemeldet. Ladeverluste werden nicht erneut aufgeschlagen.",
+ "This value only covers the observed meter interval.":"Der Wert umfasst nur das beobachtete Messintervall.",
+};
+let uid=0;
+export function studioDetails(owner,d){
+ const {mk,action,numberOf,readTripHistory,compareTemperatures,dateText,priceEditor,chargeSource,RANGE_BASIS}=d;
+ const lang=()=>owner._hass?.locale?.language||owner._hass?.language||"en";
+ const t=s=>String(lang()).startsWith("de")?DE[s]??owner.t(s):s;
+ const nz=numberOf, f=(n,d=0)=>n===null?"—":new Intl.NumberFormat(lang(),{minimumFractionDigits:d,maximumFractionDigits:d}).format(n);
+ const format=(n,u="",d=0)=>n===null?"—":f(n,d)+(u?" "+u:"");
+ const money=(n,c,d=2)=>{if(n===null)return "—";try{return new Intl.NumberFormat(lang(),{style:"currency",currency:c,minimumFractionDigits:d,maximumFractionDigits:d}).format(n);}catch{return format(n,c,d);}};
+ const stamp=end=>dateText(end,lang(),owner._hass?.config?.time_zone)??"—";
+ const shortStamp=end=>{try{return new Intl.DateTimeFormat(lang(),{day:"numeric",month:"short",timeZone:owner._hass?.config?.time_zone}).format(end*1000);}catch{return stamp(end);}};
+ const percent=n=>format(n,"%");
+ const mark=(node,key,value)=>node.setAttribute(key,String(value));
+ const card=mk("ha-card","studio-details"), head=mk("div","sd-head"), intro=mk("div"), name=mk("span","sd-eyebrow");
+ const summary=mk("div","sd-inner"), kpis=mk("div","sd-kpis"), note=mk("p","sd-muted"), periods=mk("div","sd-period");
+ periods.setAttribute("role","group");periods.setAttribute("aria-label",t("Period"));intro.append(name,mk("h2",undefined,t("Analysis")));
+ const tabs=mk("div","sd-tabs"), panel=mk("section","sd-inner sd-panel");const id="ev-details-"+ ++uid;
+ panel.setAttribute("id",id);panel.setAttribute("role","tabpanel");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label",t("Statistics"));
+ let current=null,currentKey="",days=30,tab="usage",picked=null;
+ const expanded=new Set();
+ const tabOpts=[["usage","Consumption"],["trips","Trips"],["charges","Charging"]];
+ const tabButtons=tabOpts.map(([key,label])=>{const b=action(t(label),"",()=>show(key,true));b.textContent=t(label);b.setAttribute("role","tab");b.setAttribute("id",id+"-"+key);b.setAttribute("aria-controls",id);return b;});
+ tabs.append(...tabButtons);
+ tabs.addEventListener("keydown",ev=>{
+  let i=tabOpts.findIndex(([key])=>key===tab);
+  if(ev.key==="ArrowRight")i=(i+1)%3;else if(ev.key==="ArrowLeft")i=(i+2)%3;else if(ev.key==="Home")i=0;else if(ev.key==="End")i=2;else return;
+  ev.preventDefault();show(tabOpts[i][0],true);
+ });
+ const buttons=[7,30,90].map(n=>{const b=action(t(n+" days"),"",()=>{if(days===n)return;days=n;picked=null;draw();});b.textContent=t(n+" days");return b;});
+ periods.append(...buttons);head.append(intro,periods);summary.append(head,kpis,note);card.append(summary,tabs,panel);
+ const dataItem=(key,value)=>{const a=mk("div");a.append(mk("span","sd-muted",t(key)),mk("b",undefined,value));return a;};
+ const hint=(str)=>mk("p","sd-muted sd-region-note",t(str));
+ const grid=(items)=>{const a=mk("div","sd-data");a.append(...items.map(([l,v])=>dataItem(l,v)));return a;};
+ const section=(title,sub,right)=>{const a=mk("div","sd-section-head"),left=mk("div");left.append(mk("h3",undefined,t(title)),mk("p","sd-muted",sub));a.append(left);if(right)a.append(right);return a;};
+ const fold=(key,label,klass,sub,right)=>{
+  const box=mk("details"),s=mk("summary",klass);
+  if(klass){const a=mk("span",undefined,label);if(sub)a.append(mk("span","sd-muted",sub));s.append(a,mk("span","sd-right",right));}
+  else s.textContent=t(label);
+  box.open=expanded.has(key);box.addEventListener("toggle",()=>box.open?expanded.add(key):expanded.delete(key));box.append(s);
+  box.setAttribute("data-record",key);return box;
+ };
+ const agg=(label,val,unit,foot)=>{const a=mk("div","sd-kpi"),v=mk("strong",undefined,val);
+  if(unit)v.append(mk("span","sd-unit"," "+unit));
+  a.append(mk("span","sd-caption",t(label)),v,mk("small",undefined,foot));return a;};
+ const coverage=(n,km,label)=>f(n,1)+" "+t("of")+" "+f(km,1)+" km "+t(label);
+ const stay=(next,focus=false)=>{tab=next;tabButtons.forEach((b,i)=>{const on=tabOpts[i][0]===tab;mark(b,"aria-selected",on);b.tabIndex=on?0:-1;if(on&&focus)b.focus?.();});panel.setAttribute("aria-labelledby",id+"-"+tab);};
+ function show(next,focus=false,open){if(open)expanded.add(open);stay(next,focus);drawPanel();}
+ const tripKey=r=>"trip:"+(r.recordId??r.end);
+ const chargeKey=r=>"charge:"+(r.record_id??r.end);
+ const priced=r=>valid(r.allocatedCost)&&r.allocatedCoverage===100&&r.allocatedCurrency===current.currency;
+ const rate=r=>positive(r.kwh)?100*r.kwh/r.km:null;
+ function data(){
+   const fresh=Date.now()/1000;
+   return detailSummary(current.trips,current.charges,days,fresh,current.currency);
+ }
+ function draw(){
+  if(!current)return;
+  const s=data(),label=current.currency;
+  name.textContent=current.name;
+  buttons.forEach((b,i)=>mark(b,"aria-pressed",[7,30,90][i]===days));
+  kpis.replaceChildren(agg("Distance",s.trips.length?f(s.km):"—","km",s.trips.length+" "+t("trips")),
+    agg("Avg. use",f(s.avg,1),"kWh/100 km",s.energyKm<s.km?coverage(s.energyKm,s.km,"with energy data"):t("Distance weighted")),
+    agg("Avg. driving cost",f(s.avgCost,2),label+"/100 km",coverage(s.coveredKm,s.km,"priced")));
+  note.textContent=t("Only fully priced trips count toward driving costs. Missing prices are not zero.");
+  stay(tab);drawPanel(s);
+ }
+ function drawPanel(s=data()){
+  if(!current)return;
+  if(tab==="usage")usage(s);
+  if(tab==="trips")trips(s);
+  if(tab==="charges")charges(s);
+ }
+ function range(){
+  const {attrs,hide,values,ids}=current;
+  const a=mk("div");a.append(mk("h3",undefined,t("Range forecast")));
+  const metrics=[["Range at 100%",format(nz(attrs.full_range),"km")]];
+  if(ids.expected_consumption)metrics.push(["Predicted use",values[ids.expected_consumption]??"—"]);
+  a.append(grid(metrics));
+  if(!hide){
+   const b=fold("range","Why this range?");
+   b.append(hint(t(RANGE_BASIS[attrs.range_basis]??"—")));
+   for(const [key,value,unit] of [["Learning samples",attrs.learned_ranges,""],["Similar-temperature samples",attrs.comparable_temperature_samples,""],["Outdoor temperature",attrs.outside_temperature_c,"°C"]])
+    if(nz(value)!==null)b.append(hint(t(key)+": "+format(nz(value),unit,unit?1:0)));
+   if(attrs.charge_reference_source)b.append(hint(t("Charge reference")+": "+t(chargeSource(attrs.charge_reference_source))));
+   a.append(b);
+  }
+  return a;
+ }
+ function usage(s){
+  const graph=mk("div"), plots=[...s.measured].reverse();
+  if(plots.length){
+   const maximum=Math.max(15,Math.ceil(Math.max(...plots.map(rate))/15)*15);
+   const desc=mk("div","sd-selection");desc.setAttribute("aria-live","polite");
+   const chart=mk("div","sd-chart"),axis=mk("div","sd-axis"),plot=mk("div","sd-plot"), dates=mk("div","sd-dates sd-muted");
+   axis.setAttribute("aria-hidden","true");axis.append(...[maximum,maximum*2/3,maximum/3,0].map(x=>mk("span",undefined,f(x))));
+   const active=plots.find(r=>tripKey(r)===picked)??plots.at(-1),selected=r=>shortStamp(r.end)+" · "+format(r.km,"km",1)+" · "+format(rate(r),"kWh/100 km",1)+(r.temp===null?"":" · "+format(r.temp,"°C",1));
+   const bars=plots.map(r=>{
+    const b=action(selected(r),"sd-bar",()=>{picked=tripKey(r);desc.textContent=selected(r);bars.forEach(x=>mark(x,"aria-pressed",x===b));});
+    b.setAttribute("style","--height:"+Math.max(3,100*rate(r)/maximum)+"%");b.title=selected(r);mark(b,"aria-pressed",r===active);return b;
+   });
+   // Inside the same scroll container, span all columns (including offscreen bars).
+   const average=mk("span","sd-average");average.setAttribute("style","--y:"+(100*s.avg/maximum)+"%;width:max(100%,"+(plots.length*27-3)+"px)");average.setAttribute("aria-hidden","true");
+   plot.append(...bars,average);chart.append(axis,plot);dates.append(mk("span",undefined,shortStamp(plots[0].end)),mk("span",undefined,shortStamp(plots.at(-1).end)));
+   desc.textContent=selected(active);
+   graph.append(section("Consumption by trip","kWh/100 km · "+t("Tap a bar for details"),mk("span","sd-legend","Ø "+f(s.avg,1))),chart,dates,desc);
+  }else graph.append(section("Consumption by trip","kWh/100 km"),hint(s.trips.length?"No usable energy data in this period.":"No recorded trips in this period."));
+  const quick=mk("div","sd-mini");
+  for(const [label,r,key,tabId,value] of [["Last trip",s.trips[0],tripKey,"trips",r=>format(r.km,"km",1)],["Last charge",s.charges[0],chargeKey,"charges",r=>format(nz(r.observed_grid_kwh)??nz(r.estimated_grid_kwh),"kWh",1)]]){
+   if(!r)continue;
+   const b=action(t(label),"",()=>show(tabId,true,key(r)));
+   b.append(mk("span","sd-muted",t(label)),mk("span",undefined,value(r)+" · "+shortStamp(r.end)+" ›"));quick.append(b);
+  }
+  const compare=fold("temperatures","Cold / warm comparison"),bands=compareTemperatures(s.trips);
+  compare.append(hint("Comparable trip distances only. Cold: up to 5 °C. Warm: 15 °C and above."));
+  if(!bands.length)compare.append(hint("This period needs at least three cold and three warm trips of a similar distance."));
+  for(const x of bands){compare.append(hint(f(x.low)+"–"+f(x.high)+" km"),grid([["Cold",format(x.cold,"kWh/100 km",1)+" · "+x.coldCount+" "+t("trips")],["Warm",format(x.warm,"kWh/100 km",1)+" · "+x.warmCount+" "+t("trips")]]));}
+  panel.replaceChildren(graph,...(quick.children.length?[quick]:[]),compare,range(),hint("Limited to the last 40 retained trips and 40 charging records."));
+ }
+ function trips(s){
+  const list=s.trips.map(r=>{
+   const full=priced(r),cost=full?money(r.allocatedCost,current.currency):t("Not priced"),start=nz(r.startSoc),end=nz(r.endSoc);
+   const b=fold(tripKey(r),stamp(r.end)+" · "+format(r.km,"km",1),"sd-row",format(rate(r),"kWh/100 km",1),cost);
+   const metrics=[["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)],["Battery energy",format(r.kwh,"kWh",2)],["Allocated cost per 100 km",full?money(100*r.allocatedCost/r.km,current.currency):"—"]];
+   if(start!==null&&start>=0&&start<=100&&end!==null&&end>=0&&end<=100)metrics.push(["Battery level",percent(start)+" → "+percent(end)]);
+   b.append(grid(metrics),hint(full?"Cost from the energy mix at the time of the trip.":"A reliable cost is missing for at least part of this trip."));
+   const editor=r.kwh!==null?priceEditor(owner,owner._hass,current.id,"trip",r.recordId,r.price,r.currency,t):null;
+   if(editor||r.cost!==null){const p=mk("div");p.append(hint(t("Replacement cost estimate")+": "+money(r.cost,r.currency??current.currency)));if(editor)p.append(editor);b.append(p);}
+   return b;
+  });
+  const monthly=fold("totals","Battery and driving totals"),metrics=[];
+  for(const [label,id] of [["Total driving energy",current.ids.driving_energy],["Battery energy price",current.ids.ledger_price_per_kwh],["Battery energy value",current.ids.ledger_battery_value],["Battery price coverage",current.ids.ledger_price_coverage],["Lifetime allocated driving cost",current.ids.ledger_total_cost]])if(id)metrics.push([label,current.values[id]??"—"]);
+  if(metrics.length)monthly.append(grid(metrics));
+  panel.replaceChildren(section("Trip log",s.trips.length+" "+t("trips")+" · "+t("Newest first")),...list,...(!list.length?[hint("No recorded trips in this period.")]:[]),...(metrics.length?[monthly]:[]));
+ }
+ function charges(s){
+  const list=s.charges.map(r=>{
+   const evcc=r.source==="evcc",currency=r.currency??current.currency,stored=nz(r.stored_kwh),gridEst=nz(r.estimated_grid_kwh),observed=nz(r.observed_grid_kwh);
+   const reported=evcc?nz(r.evcc_reported_cost):null,numericCost=reported??nz(r.analytics_cost);
+   const cost=numericCost===null?t("Not priced"):(reported===null?"≈ ":"")+money(numericCost,currency);
+   const src=evcc?t("EVCC session"):t(chargeSource(r.source));
+   const title=stamp(r.end)+" · "+format(observed??gridEst,"kWh",1);
+   const b=fold(chargeKey(r),title,"sd-row",src+(r.status!=="closed"&&r.status?" · "+t("In progress"):""),cost);
+   const metrics=[["Battery level",percent(nz(r.start_soc))+" → "+percent(nz(r.end_soc))],["Battery gain (estimated)",format(stored,"kWh",1)]];
+   if(observed!==null)metrics.push(["Observed grid energy",format(observed,"kWh",1)]);
+   if(gridEst!==null)metrics.push(["Estimated grid energy",format(gridEst,"kWh",1)]);
+   if(!evcc&&gridEst!==null&&stored!==null&&gridEst>=stored)metrics.push(["Estimated losses",format(gridEst-stored,"kWh",1)]);
+   if(reported!==null)metrics.push(["EVCC reported cost",money(reported,currency)]);
+   else if(numericCost!==null)metrics.push(["Charging cost estimate",money(numericCost,currency)]);
+   if(nz(r.evcc_reported_rate)!==null)metrics.push(["EVCC reported rate",format(nz(r.evcc_reported_rate),currency+"/kWh",3)]);
+   if(evcc&&nz(r.evcc_pv_share)!==null)metrics.push(["PV share · EVCC",percent(nz(r.evcc_pv_share))]);
+   b.append(grid(metrics));
+   if(observed!==null)b.append(hint("This value only covers the observed meter interval."));
+   if(reported!==null)b.append(hint("Reported by EVCC. Charging losses are not added a second time."));
+   else if(numericCost!==null)b.append(hint("Estimated cost, not a billing record."));
+   if(!evcc&&gridEst!==null){const e=priceEditor(owner,owner._hass,current.id,"charge",r.record_id,r.price_per_kwh,r.currency,t);if(e)b.append(e);}
+   return b;
+  });
+  panel.replaceChildren(section("Charge log",s.charges.length+" · "+t("Newest first")),...list,...(!list.length?[hint("No charging events in this period.")]:[]));
+ }
+ return {card,panel,show,update(group,c,ids,values,attrs){
+  const h=owner._hass,chargeState=h?.states?.[ids.charge_history],tripState=h?.states?.[ids.trip_history];
+  const charges=chargeState&&!["unknown","unavailable"].includes(chargeState.state)&&Array.isArray(chargeState.attributes?.charges)?chargeState.attributes.charges.slice(-40):[];
+  const trips=tripState&&!["unknown","unavailable"].includes(tripState.state)?readTripHistory(h,ids.trip_history):[];
+  const next={id:group.id,name:group.name,hide:!!c.hide_range_explanation,ids,values,attrs,trips,charges,currency:h?.config?.currency||"EUR"};
+  const a={full_range:attrs.full_range,range_basis:attrs.range_basis,learned_ranges:attrs.learned_ranges,comparable_temperature_samples:attrs.comparable_temperature_samples,outside_temperature_c:attrs.outside_temperature_c,charge_reference_source:attrs.charge_reference_source};
+  const shown=Object.fromEntries(["driving_energy","ledger_price_per_kwh","ledger_battery_value","ledger_price_coverage","ledger_total_cost","expected_consumption"].map(k=>[k,values[ids[k]]]));
+  const key=JSON.stringify([next.id,next.name,next.hide,trips,charges,next.currency,a,shown,Math.floor(Date.now()/86400000)]);
+  if(currentKey!==key){
+    const keep=owner.shadowRoot?.activeElement,selection=keep?.getAttribute("aria-label");
+    const parent=keep?.closest?.("[data-record]"), record=parent?.getAttribute("data-record");
+    if(record&&parent.open)expanded.add(record);
+    current=next;currentKey=key;draw();
+    if(record&&keep){
+     const replacement=[...panel.querySelectorAll("[data-record]")].find(x=>x.getAttribute("data-record")===record);
+     (selection?[...(replacement?.querySelectorAll("[aria-label]")??[])].find(el=>el.getAttribute("aria-label")===selection):replacement?.querySelector("summary"))?.focus?.({preventScroll:true});
+    }
+   }
+ }};
+}

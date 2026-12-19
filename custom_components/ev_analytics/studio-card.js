@@ -1,3 +1,4 @@
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.6";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=6";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -171,7 +172,7 @@ details{border-top:1px solid var(--line);padding-top:9px}summary{cursor:pointer;
 `;
 
 export function createStudioCard(d){
- const {elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,RANGE_BASIS,ULTRA_FIELDS,bindSwipe}=d;
+ const {elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe}=d;
  const mk=(tag,cls,text)=>elem(tag,text,cls);
  const text=(node,value)=>{const s=String(value??"—");if(node.textContent!==s)node.textContent=s;};
  const flag=(node,n,v)=>node.setAttribute(n,String(v));
@@ -199,7 +200,7 @@ export function createStudioCard(d){
     this.pager=mk("nav","pager");this.dots=[0,1].map((i)=>{const b=action(i?"Controls":"Overview","",()=>this.go(i));b.append(mk("span"));return b;});this.pager.append(...this.dots);
     this.central.append(this.cars,this.viewport,this.pager);this.extras=mk("div","stack");this.stack.append(this.central,this.extras);
     this.overlay=mk("div","confirm-overlay");this.overlay.hidden=true;
-    root.append(mk("style",undefined,css+FRAME_CSS),this.stack,this.overlay);
+    root.append(mk("style",undefined,css+FRAME_CSS+DETAIL_CSS),this.stack,this.overlay);
     bindSwipe(this.track,{
       onDrag:dx=>{
         const w=this.track.clientWidth||1,shift=this.pageIndex?Math.max(0,Math.min(w,dx)):Math.min(0,Math.max(-w,dx));
@@ -337,21 +338,19 @@ export function createStudioCard(d){
     this.stage.append(this.top);
     const foot=mk("div","control-foot");foot.append(icon("mdi:gesture-swipe-horizontal"),mk("span",undefined,this.markerNodes.length?this.t("Tap a control to open its Home Assistant dialog"):this.t("No controls configured.")));
     this.controls.replaceChildren(h,this.stage,foot);
-    this.go(this.pageIndex);this.modelKey=null;this.extrasKey=null;this.childCards=[];this.mapToken=null;this.mapCard=null;this.mapKey=null;
+    this.go(this.pageIndex);this.modelKey=null;this.mapToken=null;this.mapCard=null;this.mapKey=null;
     this.extras.replaceChildren();
+    this.details=null;this.locationPanel=null;
     if(!c.hide_analytics){
-      for(const [tag,cfg] of [["ev-trip-analytics",{distance:ids.trip_distance,energy:ids.trip_energy,consumption:ids.trip_consumption,cost:ids.trip_cost,duration:ids.trip_duration,allocated_cost:ids.ledger_last_trip_cost,allocated_cost_per_km:ids.ledger_last_trip_cost_per_km,ledger_avg_cost:ids.ledger_avg_cost_per_100km,ledger_price:ids.ledger_price_per_kwh,ledger_value:ids.ledger_battery_value,ledger_price_coverage:ids.ledger_price_coverage,ledger_distance_coverage:ids.ledger_trip_coverage,trip_history:ids.trip_history}],
-          ["ev-energy-statistics",{driving_energy_total:ids.driving_energy,trip_history:ids.trip_history}]]){
-        const child=document.createElement(tag);child.setConfig(cfg);this.childCards.push(child);this.extras.append(child);
-      }
-      this.rangePanel=mk("ha-card","section");this.chargePanel=mk("ha-card","section");this.extras.append(this.rangePanel,this.chargePanel);
-      if(!c.hide_location&&c.location){this.locationPanel=mk("ha-card","section");this.extras.append(this.locationPanel);}else this.locationPanel=null;
-    }else this.rangePanel=this.chargePanel=this.locationPanel=null;
+      this.details=studioDetails(this,{mk,action,numberOf,readTripHistory,compareTemperatures,dateText,priceEditor,chargeSource,RANGE_BASIS});
+      this.extras.append(this.details.card);
+      if(!c.hide_location&&c.location){this.locationPanel=mk("ha-card","section");this.extras.append(this.locationPanel);}
+    }
   }
   update(){
     if(!this.config)return;
     const hass=this._hass,groups=ultraVehicles(hass,this.config),group=groups.find(g=>g.id===this.selected)??groups[0];
-    if(!group){this.closeSeat();this.buildKey=null;this.mapToken=null;this.cars.replaceChildren();this.controls.replaceChildren();this.extras.replaceChildren();this.overview.replaceChildren(mk("p","hint",this.t("Set up EV Analytics for at least one vehicle.")));return;}
+    if(!group){this.closeSeat();this.details=null;this.locationPanel=null;this.buildKey=null;this.mapToken=null;this.cars.replaceChildren();this.controls.replaceChildren();this.extras.replaceChildren();this.overview.replaceChildren(mk("p","hint",this.t("Set up EV Analytics for at least one vehicle.")));return;}
     this.selected=group.id;
     const c=studioSettings(this.config,group),ids=group.entities;
     const lang=hass?.locale?.language||hass?.language||"en";
@@ -390,7 +389,6 @@ export function createStudioCard(d){
       }
     }
     this.refreshSeat();
-    for(const child of this.childCards)child.hass=hass;
     this.updateAnalytics(group,c,ids,values,attrs);
   }
   updateOverview(group,c,ids,v,attrs,soc,charge,rangeText){
@@ -417,35 +415,8 @@ export function createStudioCard(d){
     if(c.location&&!c.hide_location){const a=mk("div");a.append(icon("mdi:map-marker"),mk("span",undefined,this.t("Location")+": "+(v[c.location]??"—")));this.foot.append(a);}
   }
   updateAnalytics(group,c,ids,v,attrs){
-    if(!this.rangePanel)return;
-    const h=this._hass,charges=h?.states?.[ids.charge_history]?.attributes?.charges;
-    const k=JSON.stringify([v,attrs.range_basis,attrs.full_range,attrs.learned_ranges,attrs.comparable_temperature_samples,attrs.outside_temperature_c,attrs.charge_reference_source,charges]);
-    if(k!==this.extrasKey){
-      this.extrasKey=k;
-      const oldRange=this.rangeDetails?.open,oldCharge=this.chargeDetails?.open;
-      const rangeGrid=mk("div","info-grid");rangeGrid.append(this.tile("Range at 100%",format(h,N(attrs.full_range),"km",0)));if(ids.expected_consumption)rangeGrid.append(this.tile("Predicted use",v[ids.expected_consumption]??"—"));
-      this.rangeDetails=mk("details");this.rangeDetails.open=!!oldRange;this.rangeDetails.append(mk("summary",undefined,this.t("Why this range?")),mk("p","hint",this.t(RANGE_BASIS[attrs.range_basis]??"—")));
-      if(N(attrs.learned_ranges)!==null)this.rangeDetails.append(mk("p","hint","Learning samples: "+attrs.learned_ranges));
-      if(N(attrs.outside_temperature_c)!==null)this.rangeDetails.append(mk("p","hint",this.t("Outside")+": "+format(h,N(attrs.outside_temperature_c),"°C",1)));
-      if(attrs.charge_reference_source)this.rangeDetails.append(mk("p","hint","Charge reference: "+this.t(chargeSource(attrs.charge_reference_source))));
-      this.rangePanel.replaceChildren(mk("h3",undefined,this.t("Range forecast")),rangeGrid);
-      if(!c.hide_range_explanation)this.rangePanel.append(this.rangeDetails);
-      const cg=mk("div","info-grid");for(const [label,id] of [["Battery gain",ids.last_charge_stored],["Observed grid energy",ids.last_charge_grid],["Estimated cost",ids.last_charge_cost],["EVCC reported cost",ids.last_charge_evcc_reported_cost],["Cost used for allocation",ids.ledger_last_charge_cost]])if(id)cg.append(this.tile(label,v[id]??"—"));
-      this.chargeDetails=mk("details");this.chargeDetails.open=!!oldCharge;this.chargeDetails.append(mk("summary",undefined,this.t("Charging history")));
-      const journal=mk("div","journal");const list=Array.isArray(charges)?charges.slice(-12).reverse():[];
-      for(const r of list){
-        const line=mk("div"),stamp=dateText(r.end,h?.locale?.language||h?.language,h?.config?.time_zone)??"";
-        line.append(mk("b",undefined,this.t(chargeSource(r.source))+" · "+stamp),mk("span","label",format(h,N(r.start_soc),"%",1)+" → "+format(h,N(r.end_soc),"%",1)),
-          mk("span","label",this.t("Battery gain")+": "+format(h,N(r.stored_kwh),"kWh",2)+" · "+this.t("Observed grid energy")+": "+format(h,N(r.observed_grid_kwh),"kWh",2)),
-          mk("span","label",this.t("Estimated grid energy")+": "+format(h,N(r.estimated_grid_kwh),"kWh",2)+" · "+this.t("Estimated cost")+": "+format(h,N(r.estimated_cost),r.currency??"",2)));
-        if(N(r.evcc_reported_cost)!==null)line.append(mk("span","label",this.t("EVCC reported cost")+": "+format(h,N(r.evcc_reported_cost),r.currency??"",2)));
-        if(r.source!=="evcc"&&N(r.estimated_grid_kwh)!==null){const editor=priceEditor(this,h,group.id,"charge",r.record_id,r.price_per_kwh,r.currency);if(editor)line.append(editor);}
-        journal.append(line);
-      }
-      if(!list.length)journal.append(mk("p","hint",this.t("No charging event recorded yet.")));
-      this.chargeDetails.append(journal,mk("p","hint",this.t("Cost estimates are not billing records.")));
-      this.chargePanel.replaceChildren(mk("h3",undefined,this.t("Charging analytics")),cg,this.chargeDetails);
-    }
+    const h=this._hass;
+    this.details?.update(group,c,ids,v,attrs);
     if(this.locationPanel){
       const available=locationAvailable(h,c.location),mapKey=JSON.stringify([group.id,c.location,available]);
       if(this.mapKey!==mapKey){

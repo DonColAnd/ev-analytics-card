@@ -211,6 +211,20 @@ class TrackerTests(unittest.TestCase):
         self.assertIsNone(result["last_charge_cost"])
         self.assertIsNone(result["last_charge_grid"])
 
+    def test_evcc_pv_history_requires_fresh_matched_session_data(self):
+        self.sample(100, 700, 60)
+        matched = dict(wall_charging=True, wall_connected=True, wall_for_vehicle=True)
+        self.sample(101, 700, 60, **matched, pv_share=85, pv_at=90)
+        out = self.sample(102, 700, 65, **matched, pv_share=85, pv_at=90)
+        self.assertIsNone(out["charges"][-1]["evcc_pv_share"])
+        out = self.sample(103, 700, 65, **matched, pv_share=26, pv_at=103)
+        self.assertEqual(out["charges"][-1]["evcc_pv_share"], 26)
+        out = self.sample(104, 700, 65, wall_charging=False, wall_connected=False,
+                          wall_for_vehicle=False, pv_share=0, pv_at=104)
+        self.assertEqual(out["charges"][-1]["evcc_pv_share"], 26)
+        self.sample(105, 700, 65, True)
+        self.assertEqual(self.t.charge_history[-1]["evcc_pv_share"], 26)
+
     def test_evcc_reported_cost_requires_new_matched_session_update(self):
         self.sample(100,700,60)
         self.sample(101,700,60,wall_charging=True,wall_connected=True,wall_for_vehicle=True,
