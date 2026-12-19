@@ -56,9 +56,14 @@ test("configuration rejects invalid domains, units are left to data, and chart u
   assert.deepEqual(statisticsConfig(c),{type:"statistics-graph",chart_type:"bar",stat_types:["change"],
     entities:[{entity:"sensor.driving_energy"}],period:"week",days_to_show:56,hide_legend:true});
 });
-test("all cards register once and can be created through the HA card interface", () => {
+test("the picker lists only Studio cards while all existing card types still render", () => {
+  const unrelated={type:"example-custom-card"};
+  window.customCards.push(unrelated,{type:"ev-vehicle-ultra"},{type:"ev-vehicle-overview"},{type:"ev-trip-analytics"},{type:"ev-energy-statistics"});
   registerCards();
-  assert.equal(window.customCards.length,7);
+  registerCards();
+  assert.deepEqual(window.customCards.filter(c=>c!==unrelated).map(c=>c.type).sort(),
+    ["ev-studio-controls","ev-studio-statistics","ev-vehicle-studio"]);
+  assert.ok(window.customCards.includes(unrelated));
   assert.equal(registry.size,7);
   for (const C of registry.values()) {
     assert.ok(C.getConfigForm().schema.length > 1);

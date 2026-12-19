@@ -8,7 +8,7 @@ In Home Assistant, go to **Settings → Marketplace → Add from link** and ente
 
 ### Swipe navigation (alpha v0.8.2-alpha.1)
 
-Studio Dashboard and Vehicle Ultra have their own horizontal swipe gestures. No extra Simple Swipe Card or HACS add-on is required. Add either EV Analytics card directly to the dashboard (not inside a second swipe container). Swipe left/right on the vehicle image or another non-editing part of the central card. Vertical gestures scroll the dashboard; a swipe starting on a control will not activate that control. Use the dots (or Ultra's tabs/arrows) if preferred, and use the native map controls on the Location page.
+Studio Dashboard and Vehicle Ultra have their own horizontal swipe gestures. No extra Simple Swipe Card or HACS add-on is required. Add Studio Dashboard directly to the dashboard (not inside a second swipe container). Swipe left/right on the vehicle image or another non-editing part of the central card. Vertical gestures scroll the dashboard; a swipe starting on a control will not activate that control. Use the dots (or Ultra's tabs/arrows) if preferred, and use the native map controls on the Location page.
 
 To test this pre-release, go to **Settings → Devices & services → Marketplace**, open the EV Analytics repository device, enable its **Pre-release** entity if disabled, and turn it on. Refresh the repository information in Marketplace and install the alpha through **Settings → Updates**. Back up your HA configuration first, restart HA and reload the frontend (clear the Companion app frontend cache if the old card remains). The current stable release is unchanged. Disable the pre-release switch after testing; to roll back, reinstall the stable release. Report the card type, device/OS/browser and whether the dots work if swiping still fails.
 
@@ -31,15 +31,15 @@ The second alpha adds a **weighted-average cost of stored battery energy**. It i
    - **Optional signals:** choose BYD charging, cable, the factory range reading, an optional *car-specific* phone signal and/or EVCC. If EVCC also charges another car, select the EVCC vehicle entity and enter the actual state for the EV you are configuring. Leave optional fields blank if you do not have them. Smart Polling is off by default; enabling Preview or Control adds a dedicated polling setup screen.
    - **Calibration:** confirm usable battery capacity and the starting estimate at 100%. The BYD defaults are 74.8 kWh and 304 km. Settings can be changed through **Reconfigure** on the integration entry.
    - **Vehicle dashboard (optional):** upload an exterior and top-view image from your device (or use existing /local/ paths). Map additional vehicle/status/control entities for Vehicle Ultra. Skip everything you do not have.
-3. Refresh the browser. Add **EV Analytics: Vehicle Overview**, **Trip Analytics**, and **Energy Statistics** from the dashboard card picker. For the new two-page vehicle overview plus integrated statistics, add **EV Analytics: Studio Dashboard**. The previous five-page Vehicle Ultra remains available for existing dashboards. A single configured vehicle is picked up automatically if no sensor IDs are entered on the original cards. With several vehicles, map output sensors explicitly in the original cards; Vehicle Ultra includes a vehicle switcher. If an earlier manual dashboard resource was added for v0.1, remove that old resource before reloading so it cannot register stale card types first.
+3. Refresh the browser. Add **EV Analytics: Studio Dashboard**, **EV Analytics: Studio Statistics**, or **EV Analytics: Studio Vehicle Controls** from the dashboard card picker. If an earlier manual dashboard resource was added for v0.1, remove that old resource before reloading so it cannot load outdated code.
 
 | Card | Shows |
 | --- | --- |
-| Vehicle Overview | Battery %, realistic remaining range, odometer; optional local image |
-| Trip Analytics | Last-trip distance, duration and estimated energy where a usable SoC drop was recorded |
-| Energy Statistics | Estimated driving energy per day, week or month from Home Assistant's statistics |
-| Vehicle Ultra | Multi-vehicle overview, interior, insights, charging and location with built-in swipe navigation |
+| Studio Dashboard | Swipeable overview and controls, integrated statistics and optional location |
+| Studio Statistics | Standalone consumption, trip and charging analysis |
+| Studio Vehicle Controls | Standalone top-view vehicle controls |
 
+**Existing dashboards:** The original Vehicle Overview, Trip Analytics, Energy Statistics and Vehicle Ultra no longer appear in the card picker. Their type IDs and configuration remain supported; already placed cards stay where they are and can still be edited.
 
 ### Studio Dashboard (v0.8)
 
@@ -82,7 +82,7 @@ Cockpit and Flow are retained design studies for later variants; they are not fi
 
 ### Vehicle Ultra (swipeable garage)
 
-**EV Analytics: Vehicle Ultra** is a fourth, optional dashboard card. Add it from the card picker, or use `type: custom:ev-vehicle-ultra`. It automatically discovers all configured EV Analytics vehicles and displays a vehicle switcher when there is more than one. Swipe horizontally, use the five tabs, or the page dots/arrows:
+**EV Analytics: Vehicle Ultra** is a legacy card retained for existing dashboards (`type: custom:ev-vehicle-ultra`). It is no longer listed in the card picker. It automatically discovers all configured EV Analytics vehicles and displays a vehicle switcher when there is more than one. Swipe horizontally, use the five tabs, or the page dots/arrows:
 
 - **Overview:** live configured vehicle status, exterior photo, battery bar, realistic range, odometer and distance since charging. The range explanation is no longer on the overview.
 - **Interior:** optional top-view photo with live overlays for door/window status, hood, trunk and cabin temperature. Without a photo, the mapped entities appear as readable tiles. Tap an overlay or tile to open the corresponding native Home Assistant entity detail or control dialog. The card does not directly operate any car function.

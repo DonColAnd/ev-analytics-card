@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.7";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.8";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -964,15 +964,18 @@ class UltraCard extends HTMLElement {
 }
 
 export function registerCards(registry = window.customElements) {
-  for (const [kind, { tag, title, description }] of Object.entries(DEFINITIONS)) {
-    if (!registry.get(tag)) {
-      registry.define(tag, class extends AnalyticsCard { static kind = kind; });
-    }
-    window.customCards ??= [];
-    if (!window.customCards.some(card => card.type === tag)) {
-      window.customCards.push({ type: tag, name: "EV Analytics: " + title, description, preview: true });
-    }
+  const ultraTag = "ev-vehicle-ultra";
+  const legacyTags = new Set([ultraTag, ...Object.values(DEFINITIONS).map(({tag}) => tag)]);
+  window.customCards ??= [];
+  // Hide old types only from the picker. Saved cards still resolve and can be edited.
+  // Remove our stale descriptors if an earlier module registered them first.
+  for (let i=window.customCards.length-1;i>=0;i--) {
+    if (legacyTags.has(window.customCards[i]?.type)) window.customCards.splice(i,1);
   }
+  for (const [kind, {tag}] of Object.entries(DEFINITIONS)) {
+    if (!registry.get(tag)) registry.define(tag, class extends AnalyticsCard { static kind = kind; });
+  }
+  if (!registry.get(ultraTag)) registry.define(ultraTag, UltraCard);
   const studioTag="ev-vehicle-studio";
   const studioDeps={elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe};
   if(!registry.get(studioTag))registry.define(studioTag,createStudioCard(studioDeps));
@@ -989,8 +992,6 @@ export function registerCards(registry = window.customElements) {
     if(!window.customCards.some(card=>card.type===type))window.customCards.push({type,name:"EV Analytics: "+title,description,preview:true});
   }
   if(!window.customCards.some(card=>card.type===studioTag))window.customCards.push({type:studioTag,name:"EV Analytics: Studio Dashboard",description:"Premium two-page vehicle overview and controls, charging animation, insights and location",preview:true});
-  const tag = "ev-vehicle-ultra";
-  if (!registry.get(tag)) registry.define(tag, UltraCard);
-  if (!window.customCards.some(card => card.type === tag)) window.customCards.push({type:tag,name:"EV Analytics: Vehicle Ultra",description:"Multi-vehicle garage with swipeable overview, interior, insights, charging and location",preview:true});
+
 }
 if (typeof window !== "undefined" && window.customElements) registerCards();

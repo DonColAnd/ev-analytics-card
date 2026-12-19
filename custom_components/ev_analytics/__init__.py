@@ -231,7 +231,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/studio-details.js", str(Path(__file__).parent / "studio-details.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.7")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.8")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
