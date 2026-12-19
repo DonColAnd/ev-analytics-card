@@ -139,8 +139,9 @@ button,input{font:inherit;color:inherit}button{border:0;background:transparent;c
 [data-state=idle]{--barColor:var(--rest);--stateColor:var(--muted)}[data-state=waiting]{--barColor:#56a5ea;--stateColor:#56a5ea}[data-state=active]{--barColor:var(--active);--stateColor:var(--active)}[data-state=pv]{--barColor:var(--pv);--stateColor:var(--pv)}[data-state=done]{--barColor:#46b977;--stateColor:#46b977}[data-state=error]{--barColor:#dc6168;--stateColor:#dc6168}[data-state=unknown]{--barColor:#8998a9;--stateColor:var(--muted)}
 .statusline{display:flex;justify-content:space-around;gap:5px}.statusbit{display:grid;justify-items:center;gap:3px;min-width:0;text-align:center;color:var(--muted);font-size:.72rem;line-height:1.2}.statusbit ha-icon{color:var(--muted);--mdc-icon-size:19px}.statusbit b{font-weight:550;color:var(--primary-text-color);overflow-wrap:anywhere}
 .hero{height:clamp(145px,49cqw,345px);min-height:145px;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:0;background:transparent}.hero img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;transform:translateY(var(--image-offset)) scale(var(--image-scale));filter:none;-webkit-user-drag:none;pointer-events:none}
-.primary{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}.primary>div{min-width:0}.primary .right{text-align:right}.number{font-size:2rem;font-size:clamp(1.45rem,6.6cqw,2.6rem);font-weight:730;letter-spacing:-.045em;line-height:1.18;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.label{color:var(--muted);font-size:.76rem;line-height:1.35}.bar-title{display:flex;justify-content:space-between;align-items:center;min-height:16px;gap:8px;color:var(--muted);font-size:.72rem}.charging-label{display:flex;align-items:center;gap:4px;color:var(--stateColor);font-weight:650}.charging-label ha-icon{--mdc-icon-size:16px}
-.battery-track{height:15px;position:relative;border-radius:40px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}.battery-fill{position:absolute;inset:0 auto 0 0;width:var(--soc,0%);border-radius:30px;background:var(--barColor);transition:width .7s ease,background .25s;overflow:hidden}.target{position:absolute;left:var(--limit,80%);top:-4px;width:2px;height:23px;background:var(--primary-text-color);border-radius:2px;box-shadow:0 0 0 1px var(--ha-card-background,var(--card-background-color));transition:left .35s}.shimmer{display:none;position:absolute;inset:0;background:linear-gradient(90deg,transparent 12%,#ffffff66 48%,transparent 84%);transform:translateX(-100%);pointer-events:none}
+.battery-summary{display:grid;gap:4px}.battery-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(6px,2cqw,14px);min-width:0;font-variant-numeric:tabular-nums}.battery-percent{position:relative;z-index:1;margin-inline-start:5px;padding:2px 6px;border-radius:20px;background:#000a;color:#fff;white-space:nowrap;font-size:clamp(.74rem,3cqw,1rem);line-height:1.15;font-weight:700}.battery-range{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:clamp(.8rem,3.3cqw,1.08rem);font-weight:620}.battery-range ha-icon{--mdc-icon-size:clamp(15px,4cqw,21px);flex:none;color:var(--muted)}
+.label{color:var(--muted);font-size:.76rem;line-height:1.35}.bar-title{display:flex;justify-content:space-between;align-items:center;min-height:16px;gap:8px;color:var(--muted);font-size:.72rem}.charging-label{display:flex;align-items:center;gap:4px;color:var(--stateColor);font-weight:650}.charging-label ha-icon{--mdc-icon-size:16px}
+.battery-track{min-width:0;height:clamp(24px,6cqw,32px);display:flex;align-items:center;position:relative;isolation:isolate;border-radius:40px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}.battery-fill{position:absolute;inset:0 auto 0 0;width:var(--soc,0%);border-radius:30px;background:var(--barColor);transition:width .7s ease,background .25s;overflow:hidden}.target{position:absolute;left:clamp(1px,var(--limit,80%),calc(100% - 1px));top:-3px;bottom:-3px;width:2px;transform:translateX(-50%);background:var(--primary-text-color);border-radius:2px;box-shadow:0 0 0 1px var(--ha-card-background,var(--card-background-color));transition:left .35s}.shimmer{display:none;position:absolute;inset:0;background:linear-gradient(90deg,transparent 12%,#ffffff66 48%,transparent 84%);transform:translateX(-100%);pointer-events:none}
 .central[data-state="active"] .shimmer,.central[data-state="pv"] .shimmer{display:block;will-change:transform;animation:studio-charge var(--speed,1.7s) linear infinite}.central[data-state="active"] .battery-fill,.central[data-state="pv"] .battery-fill{box-shadow:0 0 11px color-mix(in srgb,var(--barColor) 45%,transparent)}@keyframes studio-charge{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
 .slot{display:grid;grid-template-columns:1fr;min-height:146px;border-top:1px solid var(--line);padding-top:10px}.slot>div{grid-area:1/1;align-content:start;display:grid;gap:8px;transition:opacity .2s}.charge-info{opacity:0;visibility:hidden;pointer-events:none}.idle-info{opacity:1;visibility:visible}.central[data-state="active"] .charge-info,.central[data-state="pv"] .charge-info{visibility:visible;opacity:1;pointer-events:auto}.central[data-state="active"] .idle-info,.central[data-state="pv"] .idle-info{visibility:hidden;opacity:0;pointer-events:none}.central[data-hide-charge="true"] .charge-info{visibility:hidden;opacity:0;pointer-events:none}.central[data-hide-charge="true"] .idle-info{visibility:visible;opacity:1;pointer-events:auto}
 .info-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}.charge-info .info-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.tile{background:var(--panel);border-radius:11px;font-size:.83rem;padding:9px;min-width:0;display:grid;gap:3px}.tile b{font-size:1rem;font-weight:680;line-height:1.2;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.tile span{color:var(--muted);font-size:.72rem}.idle-info .tile{background:transparent;border-radius:0;padding:6px 4px;border-bottom:1px solid var(--line)}.charge-info .tile{padding:7px 6px;min-height:50px}.charge-info .tile b{font-size:.88rem}.charge-head{display:flex;align-items:center;justify-content:space-between;gap:6px}.charge-head b{font-size:1.35rem;font-weight:720;letter-spacing:-.035em;color:var(--stateColor)}.mode{color:var(--stateColor);background:var(--panel);padding:5px 8px;border-radius:10px;font-size:.74rem;overflow-wrap:anywhere}
@@ -154,7 +155,7 @@ details{border-top:1px solid var(--line);padding-top:9px}summary{cursor:pointer;
 /* Size by the card container rather than the whole dashboard or screen. */
 @container ev-studio (max-width:359px){
  .page{padding:12px 10px 10px;gap:8px;min-height:440px}.head h2{font-size:1.28rem}.head{min-height:38px}.badge{padding:5px;font-size:.68rem}
- .primary{gap:6px}.label{font-size:.72rem}.hero{height:clamp(145px,52cqw,185px)}
+ .label{font-size:.72rem}.hero{height:clamp(145px,52cqw,185px)}
  .stage{padding:12px 19px;min-height:320px;--frame-multiplier:.88}.marker{padding:3px 4px;font-size:.61rem;border-radius:11px}
  .charge-info .info-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.charge-info .tile{padding:6px 4px}.charge-info .tile b{font-size:.83rem}.slot{min-height:146px}
  .cars{gap:5px;padding:10px 8px 0}.cars button{padding:7px 10px;font-size:.82rem}.statusline{gap:3px;flex-wrap:wrap}.statusbit{min-width:58px}.telemetry,.foot{gap:4px}
@@ -314,15 +315,16 @@ export function createStudioCard(d){
     this.badge=mk("div","badge");header.append(title,this.badge);
     this.status=mk("div","statusline");this.hero=mk("div","hero");
     if(c.image){const img=mk("img");img.src=c.image;img.alt=group.name;img.draggable=false;img.addEventListener("error",()=>this.hero.replaceChildren(fallbackCar()));this.hero.append(img);}else this.hero.append(fallbackCar());
-    const primary=mk("div","primary"),left=mk("div"),right=mk("div","right");
-    this.socText=mk("div","number");this.rangeText=mk("div","number");
-    left.append(mk("div","label",this.t("Battery level")),this.socText);right.append(mk("div","label",this.t("Realistic range")),this.rangeText);primary.append(left,right);
+    const summary=mk("div","battery-summary"),row=mk("div","battery-row"),range=mk("div","battery-range");
     const barLabel=mk("div","bar-title");this.barState=mk("div","charging-label");this.limitText=mk("span");barLabel.append(this.barState,this.limitText);
     this.bar=mk("div","battery-track");this.bar.setAttribute("role","progressbar");this.bar.setAttribute("aria-label",this.t("Battery level"));flag(this.bar,"aria-valuemin",0);flag(this.bar,"aria-valuemax",100);
-    this.fill=mk("div","battery-fill");this.fill.append(mk("div","shimmer"));this.target=mk("div","target");this.bar.append(this.fill,this.target);
+    this.socText=mk("span","battery-percent");this.socText.setAttribute("aria-hidden","true");
+    this.fill=mk("div","battery-fill");this.fill.append(mk("div","shimmer"));this.target=mk("div","target");this.bar.append(this.fill,this.target,this.socText);
+    this.rangeText=mk("span");range.setAttribute("role","group");range.setAttribute("aria-label",this.t("Realistic range"));range.title=this.t("Realistic range");
+    range.append(icon("mdi:map-marker-distance"),this.rangeText);row.append(this.bar,range);summary.append(barLabel,row);
     this.idleInfo=mk("div","idle-info");this.chargeInfo=mk("div","charge-info");this.infoSlot=mk("div","slot");this.infoSlot.append(this.idleInfo,this.chargeInfo);this.central.setAttribute("data-hide-charge",String(!!c.hide_charging_info));
     this.telemetry=mk("div","telemetry");this.foot=mk("div","foot");
-    this.overview.replaceChildren(header,primary,this.hero,barLabel,this.bar,this.status,this.infoSlot,this.telemetry,this.foot);
+    this.overview.replaceChildren(header,this.hero,summary,this.status,this.infoSlot,this.telemetry,this.foot);
     const h=mk("div","head"),title2=mk("div");title2.append(mk("div","meta",group.name),mk("h2",undefined,this.t("Vehicle controls")));h.append(title2);
     this.stage=mk("div","stage");this.top=makeImageFrame(elem,c.interior_image,group.name+" interior");
     this.markerNodes=[];
@@ -356,10 +358,11 @@ export function createStudioCard(d){
     const key=JSON.stringify([group.id,group.name,group.settings,group.evcc,ids,groups.map(g=>[g.id,g.name]),lang]);
     if(key!==this.buildKey){this.closeSeat();this.overlay.hidden=true;this.overlay.replaceChildren();this.buildKey=key;this.build(group,groups);}
     const soc=percent(state(hass,ids.soc)),charge=resolveChargeDisplay(hass,group,soc);
-    const attrs=hass?.states?.[ids.range]?.attributes??{};
+    const rangeState=state(hass,ids.range),attrs=rangeState?.attributes??{};
+    const rangeText=format(hass,available(rangeState)?N(rangeState.state):null,attrs.unit_of_measurement||"km",0);
     const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
-    const stateModel=JSON.stringify([soc,charge,values,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
-    if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge);
+    const stateModel=JSON.stringify([soc,rangeText,charge,values,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
+    if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge,rangeText);
       for(const m of this.markerNodes){
         if(m.windowControls){
           const disabled=m.windowControls.every(control=>!controlAvailable(state(hass,control.entity),control.entity)),status=state(hass,m.display);
@@ -390,11 +393,11 @@ export function createStudioCard(d){
     for(const child of this.childCards)child.hass=hass;
     this.updateAnalytics(group,c,ids,values,attrs);
   }
-  updateOverview(group,c,ids,v,attrs,soc,charge){
+  updateOverview(group,c,ids,v,attrs,soc,charge,rangeText){
     const h=this._hass,label=this.t(charge.ready&&["idle","unknown"].includes(charge.kind)?"Ready to drive":LABELS[charge.kind]);
     this.central.setAttribute("data-state",charge.kind);this.badge.replaceChildren(icon(ICONS[charge.kind]),mk("span",undefined,label));
     this.status.replaceChildren(...[["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["windows","Windows","mdi:car-door-lock"],["plug","Cable","mdi:power-plug"]].filter(([field])=>(field!=="lock"||!c.hide_overview_lock)&&(!!c[field]||field==="plug"&&group.evcc?.connected)).map(([field,name,ico])=>{const bit=mk("div","statusbit");const value=field==="plug"&&!c[field]?(charge.connected===true?this.t("Connected"):charge.connected===false?this.t("Disconnected"):"—"):v[c[field]]??"—";bit.append(icon(ico),mk("span",undefined,this.t(name)),mk("b",undefined,value));return bit;}));
-    text(this.socText,soc===null?"—":format(h,soc,"%",0));text(this.rangeText,v[ids.range]??"—");
+    text(this.socText,format(h,soc,"%",0));text(this.rangeText,rangeText);
     this.bar.setAttribute("style","--soc:"+(soc??0)+"%;--limit:"+(charge.fields.target??0)+"%");
     if(soc===null)this.bar.removeAttribute("aria-valuenow");else flag(this.bar,"aria-valuenow",soc);
     this.target.hidden=charge.fields.target===null;text(this.limitText,charge.fields.target===null?"":this.t("Target")+" "+format(h,charge.fields.target,"%",0));

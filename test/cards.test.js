@@ -637,3 +637,23 @@ test("Window controls require correct domains and duplicate button mapping canno
  const ed=registry.get("ev-vehicle-studio").getConfigElement();ed.setConfig({type:"custom:ev-vehicle-studio",vehicles:{"sensor.a":{windows_open_all:"button.same",windows_close_all:"button.same"}}});ed.hass=h;
  assert.equal(ed.markers.length,0);assert.match(ed.hint.textContent,/distinct open-all and close-all/);
 });
+
+test("Studio places the persistent SOC label inside the track and rounded range just beside it",()=>{
+ const mk=(key,s,unit,attrs={})=>({state:String(s),attributes:{unit_of_measurement:unit,ev_analytics_key:key,ev_analytics_vehicle:"studio-battery",...attrs}});
+ const h={language:"de",formatEntityState:s=>s.state==="307.8"?"307,80 km":s.state,states:{
+   "sensor.a":mk("soc",73,"%",{ev_analytics_sources:{charging:"binary_sensor.charge",charge_target:"sensor.target"}}),
+   "sensor.r":mk("range",307.8,"km"),"sensor.target":state("80","%"),"binary_sensor.charge":state("off")}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({hide_analytics:true});card.hass=h;
+ const summary=card.overview.children[2],row=summary.children[1];
+ assert.equal(card.overview.children[1],card.hero);
+ assert.equal(row.children[0],card.bar);assert.equal(row.children[1].children[1],card.rangeText);
+ assert.ok(card.bar.children.includes(card.socText));assert.ok(!card.fill.children.includes(card.socText));
+ assert.equal(card.socText.textContent,"73 %");assert.equal(card.rangeText.textContent,"308 km");
+ assert.equal(card.bar.attributes["aria-label"],"Akkustand");
+ assert.equal(card.target.hidden,false);assert.equal(card.limitText.textContent,"Ladeziel 80 %");
+ card.hass={...h,states:{...h.states,"sensor.a":{...h.states["sensor.a"],state:"0"},"sensor.r":mk("range",0,"mi"),"binary_sensor.charge":state("on")}};
+ assert.equal(card.socText.textContent,"0 %");assert.equal(card.rangeText.textContent,"0 mi");
+ assert.equal(card.bar.attributes["aria-valuenow"],"0");assert.equal(card.central.attributes["data-state"],"active");
+ card.hass={...h,states:{...h.states,"sensor.a":mk("soc","unavailable","%"),"sensor.r":mk("range","unavailable","km")}};
+ assert.equal(card.socText.textContent,"—");assert.equal(card.rangeText.textContent,"—");assert.equal(card.bar.attributes["aria-valuenow"],undefined);
+});

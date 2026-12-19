@@ -72,7 +72,7 @@ Marker coordinates now describe the actual fitted image rectangle (including any
 
 Cockpit and Flow are retained design studies for later variants; they are not final implemented card modes. The original offline Design Lab contains all three previews. No photo assets from that study are bundled in the public integration.
 
-**Cleaner overview (v0.8.1):** Studio places SOC and estimated range above the vehicle, keeps the charging bar below it, and uses less boxed styling. To remove the range explanation completely, turn on **Hide range explanation** in the visual card editor (YAML: `hide_range_explanation: true`). The range calculation and forecast remain unchanged.
+**Compact battery row (v0.8.2-alpha.6):** Studio shows the battery percentage at the start of the bar below the vehicle, with estimated range alongside it in whole units. The label stays readable when the fill is low; the existing charging colors and charge-limit marker are unchanged. To remove the range explanation completely, turn on **Hide range explanation** in the visual card editor (YAML: `hide_range_explanation: true`). The range calculation and forecast remain unchanged.
 
 ### Vehicle Ultra (swipeable garage)
 
