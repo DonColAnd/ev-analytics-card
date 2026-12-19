@@ -3,37 +3,41 @@
     "step": {
       "user": {
         "title": "Vehicle",
-        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login.",
+        "description": "Wähle Antrieb, Kilometerzähler und Fahrbereitschaft. Beim reinen Elektroauto ist der Akkustand erforderlich.",
         "data": {
           "name": "Vehicle name",
           "odometer": "Odometer",
           "soc": "Battery state of charge",
-          "ignition": "Vehicle on / ready to drive"
+          "ignition": "Vehicle on / ready to drive",
+          "vehicle_type": "Antriebsart"
         },
         "data_description": {
           "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
           "soc": "0–100 percent, not 0–1.",
-          "ignition": "On when this vehicle is running or ready to drive."
+          "ignition": "On when this vehicle is running or ready to drive.",
+          "vehicle_type": "Bei Hybriden werden die Reichweiten separat direkt vom Fahrzeug übernommen."
         }
       },
       "reconfigure": {
         "title": "Vehicle",
-        "description": "Choose your three existing vehicle sensors. The integration does not need your vehicle login.",
+        "description": "Wähle Antrieb, Kilometerzähler und Fahrbereitschaft. Beim reinen Elektroauto ist der Akkustand erforderlich.",
         "data": {
           "name": "Vehicle name",
           "odometer": "Odometer",
           "soc": "Battery state of charge",
-          "ignition": "Vehicle on / ready to drive"
+          "ignition": "Vehicle on / ready to drive",
+          "vehicle_type": "Antriebsart"
         },
         "data_description": {
           "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
           "soc": "0–100 percent, not 0–1.",
-          "ignition": "On when this vehicle is running or ready to drive."
+          "ignition": "On when this vehicle is running or ready to drive.",
+          "vehicle_type": "Bei Hybriden werden die Reichweiten separat direkt vom Fahrzeug übernommen."
         }
       },
       "optional": {
         "title": "Optional signals",
-        "description": "Skip this step if you only have the three basic entities. A battery percentage increase still detects charging away from home.",
+        "description": "Entitäten passend zum Fahrzeug auswählen. Bei Plug-in-Hybriden wird Laden nur über ein bestätigtes Ladesignal erkannt.",
         "data": {
           "charging": "Vehicle charging",
           "phone": "Phone connected to this car",
@@ -49,7 +53,11 @@
           "location": "Vehicle GPS / location (optional)",
           "evcc_grid_total": "EVCC lifetime charged energy meter (optional)",
           "evcc_session_cost": "EVCC session total cost (optional)",
-          "evcc_session_rate": "EVCC session average price per kWh (optional)"
+          "evcc_session_rate": "EVCC session average price per kWh (optional)",
+          "electric_range": "Gemeldete elektrische Reichweite",
+          "fuel_range": "Gemeldete Verbrennerreichweite",
+          "fuel_level": "Tankfüllstand",
+          "fuel_consumption": "Gemeldeter Kraftstoffverbrauch in l/100 km"
         },
         "data_description": {
           "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
@@ -60,7 +68,9 @@
           "location": "Choose the GPS device tracker or a sensor with latitude and longitude attributes for the Vehicle Ultra map. It does not change polling or store route history.",
           "evcc_grid_total": "Choose a cumulative kWh/Wh meter, not a session counter. Requires exact EVCC vehicle selection. Energy observed during the session is not an invoice.",
           "evcc_session_cost": "Map EVCC sessionPrice, with the same currency as Home Assistant. Not a lifetime total.",
-          "evcc_session_rate": "Map EVCC sessionPricePerKWh, with currency/kWh units. The last matched update is stored."
+          "evcc_session_rate": "Map EVCC sessionPricePerKWh, with currency/kWh units. The last matched update is stored.",
+          "electric_range": "Nur die separate Reichweite auswählen, keine Gesamtreichweite. Einheit: km oder mi.",
+          "fuel_range": "Nur die separate Reichweite auswählen, keine Gesamtreichweite. Einheit: km oder mi."
         }
       },
       "calibration": {
@@ -322,6 +332,21 @@
       },
       "ledger_unallocated_cost": {
         "name": "Estimated unallocated battery energy cost"
+      },
+      "electric_range": {
+        "name": "Gemeldete elektrische Reichweite"
+      },
+      "fuel_range": {
+        "name": "Gemeldete Verbrennerreichweite"
+      },
+      "fuel_level": {
+        "name": "Tankfüllstand"
+      },
+      "fuel_consumption": {
+        "name": "Gemeldeter Kraftstoffverbrauch in l/100 km"
+      },
+      "vehicle": {
+        "name": "Fahrzeugprofil"
       }
     }
   }

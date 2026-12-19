@@ -7,6 +7,7 @@ from .const import (
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SOC, OUTDOOR_TEMP, RANGE_LEARNING, LOCATION,
     EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
+from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
 from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
 from .polling_policy import (
@@ -39,7 +40,9 @@ def numeric(low, high, step, unit):
 CORE = {
     vol.Required("name", default="My EV"): selector.TextSelector(),
     vol.Required(ODOMETER): entity("sensor"),
-    vol.Required(SOC): entity("sensor"),
+    vol.Optional(SOC): entity("sensor"),
+    vol.Required(VEHICLE_TYPE, default=BATTERY_EV): select((BATTERY_EV, "Battery electric (BEV)"),
+        (PLUG_IN_HYBRID, "Plug-in hybrid (PHEV)"), (HYBRID, "Hybrid without a plug (HEV)")),
     vol.Required(IGNITION): entity("binary_sensor", "input_boolean"),
 }
 OPTIONAL = {
@@ -117,40 +120,70 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self._form("reconfigure", CORE)
         return await self.async_step_user(user_input)
 
+    def _mode(self):
+        return self._draft.get(VEHICLE_TYPE, BATTERY_EV)
+
+    def _optional_schema(self):
+        schema = dict(OPTIONAL)
+        if self._mode() != BATTERY_EV:
+            schema.pop(FACTORY_RANGE, None)
+            schema.update({vol.Optional(k): entity("sensor") for k in HYBRID_FIELDS})
+        if self._mode() == HYBRID:
+            for k in (CHARGING, PLUG, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VEHICLE, EVCC_VALUE,
+                      EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE):
+                schema.pop(k, None)
+        return schema
+
+    def _calibration_schema(self):
+        if self._mode() == BATTERY_EV:
+            return CALIBRATION
+        return {vol.Optional(CAPACITY): numeric(1, 200, .1, "kWh"), **{k: v for k,v in CALIBRATION.items()
+                if str(k) not in (CAPACITY, FALLBACK, RANGE_LEARNING, OPENING_PRICE, DRIVING_PRICE)}}
+
+    def _after_optional(self):
+        return self.async_step_dashboard() if self._mode() == HYBRID else self.async_step_calibration()
+
     async def async_step_user(self, user_input=None):
         step = "reconfigure" if self.source == "reconfigure" else "user"
         if user_input is None:
             return self._form(step, CORE)
         if not user_input["name"].strip():
             return self._form(step, CORE, {"name": "required"}, user_input)
-        if user_input[ODOMETER] == user_input[SOC]:
+        kind = user_input.get(VEHICLE_TYPE, BATTERY_EV)
+        if kind == BATTERY_EV and not user_input.get(SOC):
+            return self._form(step, CORE, {SOC: "required"}, user_input)
+        if user_input[ODOMETER] == user_input.get(SOC):
             return self._form(step, CORE, {"soc": "different_entities"}, user_input)
         if any(e.data.get(ODOMETER) == user_input[ODOMETER] and
                (self.source != "reconfigure" or e.entry_id != self._existing.entry_id)
                for e in self._async_current_entries()):
             return self._form(step, CORE, {ODOMETER: "duplicate"}, user_input)
-        self._draft = {**user_input, "name": user_input["name"].strip()}
+        self._draft = {**user_input, VEHICLE_TYPE:kind, "name": user_input["name"].strip()}
         return await self.async_step_optional()
 
     async def async_step_optional(self, user_input=None):
+        schema = self._optional_schema()
         if user_input is None:
-            return self._form("optional", OPTIONAL)
+            return self._form("optional", schema)
         data = {k: v for k, v in user_input.items() if isinstance(v, str) and v.strip()}
+        if self._mode() != BATTERY_EV:
+            if data.get("electric_range") and data.get("electric_range")==data.get("fuel_range"):
+                return self._form("optional", schema, {"fuel_range":"different_entities"}, user_input)
         for field in (EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE):
             if field in data and not (data.get(EVCC_VEHICLE) and data.get(EVCC_VALUE) and data.get(EVCC_CHARGING)):
-                return self._form("optional", OPTIONAL, {field: "meter_identity"}, user_input)
+                return self._form("optional", schema, {field: "meter_identity"}, user_input)
         if bool(data.get(EVCC_VEHICLE)) != bool(data.get(EVCC_VALUE)):
-            return self._form("optional", OPTIONAL, {"base": "evcc_vehicle_pair"}, user_input)
+            return self._form("optional", schema, {"base": "evcc_vehicle_pair"}, user_input)
         if (EVCC_CONNECTED in data or EVCC_VEHICLE in data) and EVCC_CHARGING not in data:
-            return self._form("optional", OPTIONAL, {EVCC_CHARGING: "required"}, user_input)
+            return self._form("optional", schema, {EVCC_CHARGING: "required"}, user_input)
         if EVCC_CHARGING in data and EVCC_VEHICLE not in data and CHARGING not in data:
-            return self._form("optional", OPTIONAL, {"base": "evcc_car_identity"}, user_input)
+            return self._form("optional", schema, {"base": "evcc_car_identity"}, user_input)
         self._draft.update(data)
         if data.get(POLL_MODE) in POLL_ENABLED:
             self._draft.setdefault(POLL_LAYOUT, "byd")
             return await self.async_step_polling()
         self._draft[POLL_MODE] = "off"
-        return await self.async_step_calibration()
+        return await self._after_optional()
 
     async def async_step_polling(self, user_input=None):
         controlling = self._draft[POLL_MODE] == "control"
@@ -199,23 +232,25 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                     if value is None or not _supports(state, value):
                         return self._form("polling", schema, {key: "unsupported_interval"}, user_input)
         self._draft.update(chosen)
-        return await self.async_step_calibration()
+        return await self._after_optional()
 
 
     async def async_step_calibration(self, user_input=None):
         if user_input is None:
-            return self._form("calibration", CALIBRATION)
+            return self._form("calibration", self._calibration_schema())
         self._draft.update(user_input)
         return await self.async_step_dashboard()
 
     async def async_step_dashboard(self, user_input=None):
+        schema = {k:v for k,v in DASHBOARD.items() if not (self._mode() == HYBRID and
+                  (str(k).startswith("evcc_") or str(k).startswith("charge_")))}
         if user_input is None:
-            return self._form("dashboard", DASHBOARD)
+            return self._form("dashboard", schema)
         data = {}
         for key in ("image_upload", "interior_image_upload"):
             value = user_input.get(key)
             if value and not uploaded_image_url(value):
-                return self._form("dashboard", DASHBOARD, {key: "invalid_uploaded_image"}, user_input)
+                return self._form("dashboard", schema, {key: "invalid_uploaded_image"}, user_input)
             if value:
                 # The media selector expects a mapping on reconfigure. Keep the
                 # native ID and type, never persist frontend metadata.
@@ -224,12 +259,12 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         for key in ("image", "interior_image"):
             value = user_input.get(key, "").strip()
             if value and not valid_local_image(value):
-                return self._form("dashboard", DASHBOARD, {key: "invalid_local_image"}, user_input)
+                return self._form("dashboard", schema, {key: "invalid_local_image"}, user_input)
             if value:
                 data[key] = value
         for key in DASHBOARD_FIELDS:
             if key.startswith("evcc_") and user_input.get(key) and not (self._draft.get(EVCC_VEHICLE) and self._draft.get(EVCC_VALUE)):
-                return self._form("dashboard", DASHBOARD, {key:"meter_identity"}, user_input)
+                return self._form("dashboard", schema, {key:"meter_identity"}, user_input)
         data.update({key: value for key in DASHBOARD_FIELDS
                      if isinstance(value := user_input.get(key), str) and value})
         data = {**self._draft, **data}

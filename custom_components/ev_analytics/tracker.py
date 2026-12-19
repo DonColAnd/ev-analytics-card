@@ -158,7 +158,7 @@ class Tracker:
 
     def _observe_charge(self, *, now, km, soc, ignition, phone, charging, wall_charging,
                         wall_connected, plug, wall_for_vehicle, meter, home_price, other_price, efficiency, currency,
-                        session_cost=None, session_rate=None, cost_at=None, rate_at=None, pv_share=None, pv_at=None):
+                        session_cost=None, session_rate=None, cost_at=None, rate_at=None, pv_share=None, pv_at=None, infer_soc=True):
         explicit_home = wall_charging is True and wall_for_vehicle and wall_connected is not False
         explicit_vehicle = charging is True
         explicit = explicit_home or explicit_vehicle
@@ -168,7 +168,7 @@ class Tracker:
         # The first wake-up sample may already say "ready", after a long parked
         # period. Accept its SOC gain only if the odometer still matches the
         # previously observed parking position and no trip has started.
-        if (ignition is True and self.trip_start_at is None and same_place and not explicit
+        if (infer_soc and ignition is True and self.trip_start_at is None and same_place and not explicit
                 and soc is not None and self.park_floor_soc is not None
                 and soc-self.park_floor_soc >= INFERRED_RISE):
             if active is None:
@@ -222,11 +222,11 @@ class Tracker:
                 self.park_km, self.park_floor_soc = km, soc
             elif soc is not None and (self.park_floor_soc is None or soc < self.park_floor_soc):
                 self.park_floor_soc = soc
-            inferred = (same_place and soc is not None and self.park_floor_soc is not None
+            inferred = (infer_soc and same_place and soc is not None and self.park_floor_soc is not None
                         and soc-self.park_floor_soc >= INFERRED_RISE)
             if explicit or inferred:
                 source = "evcc" if explicit_home else "vehicle" if explicit_vehicle else "soc_inferred"
-                baseline = self.park_floor_soc
+                baseline = self.park_floor_soc if infer_soc else soc
                 self._open_charge(now, km, baseline, source, meter,
                                   home_price if source=="evcc" else other_price, efficiency, currency)
                 active = self.charge_session
@@ -299,12 +299,12 @@ class Tracker:
                 wall_for_vehicle=False, grid_total=None, home_price=None,
                 other_price=None, driving_price=None, efficiency=.9, currency="EUR",
                 session_cost=None, session_rate=None, cost_at=None, rate_at=None, opening_rate=None,
-                pv_share=None, pv_at=None):
+                pv_share=None, pv_at=None, electric_only=True, plug_in=True):
         if not valid(km):
             km = None
         if not valid(soc, 0, 100):
             soc = None
-        if not self.ledger and soc is not None:
+        if electric_only and not self.ledger and soc is not None:
             self.ledger=ledger.new_ledger(now,soc,self.capacity_kwh,currency,opening_rate)
         meter = grid_total if valid(grid_total) else None
         efficiency = efficiency if valid(efficiency,.5,1) else None
@@ -316,7 +316,7 @@ class Tracker:
             plug=plug, wall_for_vehicle=wall_for_vehicle, meter=meter, home_price=home_price,
             other_price=other_price, efficiency=efficiency, currency=currency,
             session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
-            pv_share=pv_share, pv_at=pv_at)
+            pv_share=pv_share, pv_at=pv_at, infer_soc=electric_only) if plug_in else False
 
         active_signal = ignition is True or phone is True
         stopped_signal = ignition is False and (phone is not True or explicit)
@@ -352,7 +352,7 @@ class Tracker:
                     self.last_trip_efficiency = efficiency
                     self.last_trip_currency = currency
                     self.last_trip_price = driving_price
-                    if (not self.charged_in_trip and self.last_trip_km > 0 and self.trip_stop_soc is not None
+                    if (electric_only and not self.charged_in_trip and self.last_trip_km > 0 and self.trip_stop_soc is not None
                             and self.trip_start_soc is not None and self.trip_start_soc >= self.trip_stop_soc):
                         self.last_trip_soc_drop = self.trip_start_soc-self.trip_stop_soc
                         if self.last_trip_soc_drop > 0:
@@ -361,7 +361,7 @@ class Tracker:
                             if driving_price is not None and efficiency:
                                 self.last_trip_cost = self.last_trip_kwh/efficiency*driving_price
                                 self.last_trip_currency = currency
-                    if self.last_trip_km>0:
+                    if electric_only and self.last_trip_km>0:
                         ledger.post_trip(self.ledger,self.last_trip_id,self.trip_start_at,self.trip_start_soc,
                                          self.trip_stop_soc,self.capacity_kwh,self.last_trip_km,self.last_trip_kwh)
                     self.trip_start_km = self.trip_start_soc = self.trip_start_at = self.off_since = self.trip_stop_soc = None
@@ -375,7 +375,7 @@ class Tracker:
             else:
                 self.correction_start = self.correction_until = None
 
-        if (km is not None and soc is not None and self.ref_km is not None
+        if (electric_only and km is not None and soc is not None and self.ref_km is not None
                 and self.ref_soc is not None and not explicit):
             delta_soc, delta_km = self.ref_soc-soc, km-self.ref_km
             if delta_soc >= SOC_MIN and delta_km >= DIST_MIN:

@@ -27,3 +27,10 @@ DRIVING_PRICE = "driving_price"
 CHARGE_EFFICIENCY = "charge_efficiency"
 SIGNALS = (ODOMETER, SOC, IGNITION, FACTORY_RANGE, CHARGING, PHONE, PLUG,
            EVCC_CHARGING, EVCC_CONNECTED, EVCC_VEHICLE, OUTDOOR_TEMP, EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY)
+
+# Vehicle-reported hybrid telemetry, not inferred from mixed-drive odometer/SOC.
+VEHICLE_TYPE = "vehicle_type"
+BATTERY_EV = "bev"
+PLUG_IN_HYBRID = "phev"
+HYBRID = "hev"
+HYBRID_FIELDS = ("electric_range", "fuel_range", "fuel_level", "fuel_consumption")

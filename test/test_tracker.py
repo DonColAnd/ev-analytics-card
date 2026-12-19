@@ -211,6 +211,27 @@ class TrackerTests(unittest.TestCase):
         self.assertIsNone(result["last_charge_cost"])
         self.assertIsNone(result["last_charge_grid"])
 
+    def test_hybrid_mixed_trips_never_infer_electric_energy_or_charging_from_soc(self):
+        def sample(t,km,soc,on=False,**kw):
+            return self.t.observe(now=t,km=km,soc=soc,ignition=on,electric_only=False,**kw)
+        sample(100, 700, 40)
+        out=sample(101, 700, 55)
+        self.assertEqual(out["charge_history"],0)
+        sample(102, 700, 56, True)
+        sample(150, 730, 45, True)
+        sample(180, 730, 44)
+        out=sample(490, 730, 44)
+        self.assertEqual(out["trip_distance"],30)
+        self.assertIsNone(out["trip_energy"])
+        self.assertIsNone(out["trip_cost"])
+        self.assertFalse(self.t.ledger)
+        self.assertIsNone(self.t.full_range)
+        sample(500, 730, 45, charging=True)
+        out=sample(510, 730, 65, charging=True)
+        self.assertEqual(out["charge_history"],1)
+        self.assertEqual(out["charges"][-1]["source"],"vehicle")
+        self.assertEqual(out["charges"][-1]["start_soc"],45)
+
     def test_evcc_pv_history_requires_fresh_matched_session_data(self):
         self.sample(100, 700, 60)
         matched = dict(wall_charging=True, wall_connected=True, wall_for_vehicle=True)

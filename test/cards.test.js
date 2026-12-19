@@ -58,8 +58,8 @@ test("configuration rejects invalid domains, units are left to data, and chart u
 });
 test("all cards register once and can be created through the HA card interface", () => {
   registerCards();
-  assert.equal(window.customCards.length,5);
-  assert.equal(registry.size,5);
+  assert.equal(window.customCards.length,7);
+  assert.equal(registry.size,7);
   for (const C of registry.values()) {
     assert.ok(C.getConfigForm().schema.length > 1);
     const card = new C();
@@ -698,4 +698,34 @@ test("Studio details keeps periods, taps, ownership and price edits on the selec
   assert.match(text(detail.panel),/11,00/);assert.equal(card.details,detail);
   card.cars.children[1].listeners.click();assert.match(text(card.details.card),/111\s+km/);assert.doesNotMatch(text(card.details.card),/32 km|11,00/);
   assert.equal(card.track.children.length,2);
+});
+
+test("Standalone Studio cards render independently and combined cards can hide either section",()=>{
+ const now=Math.floor(Date.now()/1000);
+ const m=(key,value,sources={})=>({state:String(value),attributes:{ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"Demo",ev_analytics_sources:sources}});
+ const h={...hass,states:{"sensor.a":m("soc",73,{climate_control:"climate.car"}),"sensor.range":m("range",225),"sensor.log":{...m("trip_history",1),attributes:{...m("trip_history",1).attributes,trips:[{end:now-1,km:32,kwh:6}]}},"climate.car":state("off")}};
+ const Controls=registry.get("ev-studio-controls"),Stats=registry.get("ev-studio-statistics"),Dashboard=registry.get("ev-vehicle-studio");
+ const controls=new Controls();controls.setConfig({vehicle:"sensor.a"});controls.hass=h;
+ assert.match(text(controls.shadowRoot),/Vehicle controls/);assert.doesNotMatch(text(controls.shadowRoot),/Analysis|225 km/);
+ assert.equal(controls.controls.inert,false);assert.equal(controls.track.listeners.pointerdown,undefined);
+ let event;controls.dispatchEvent=e=>{event=e};controls.markerNodes.find(m=>m.id==="climate_control").button.listeners.click();
+ assert.equal(event.detail.entityId,"climate.car");assert.equal(event.type,"hass-more-info");
+ const stats=new Stats();stats.setConfig({vehicle:"sensor.a"});stats.hass=h;
+ assert.match(text(stats.shadowRoot),/Analysis/);assert.match(text(stats.details.panel),/32\.0 km/);assert.doesNotMatch(text(stats.shadowRoot),/Vehicle controls/);
+ const combined=new Dashboard();combined.setConfig({hide_analytics:true,hide_controls:true});combined.hass=h;
+ assert.equal(combined.pager.hidden,true);assert.equal(combined.controls.hidden,true);assert.equal(combined.details,null);combined.go(1);assert.equal(combined.pageIndex,0);
+});
+test("Hybrid shows two vehicle ranges including zero, omits unsupported EV estimates, and hides HEV charging tab",()=>{
+ const m=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"Hybrid",...attrs}});
+ const h={...hass,language:"de",states:{"sensor.profile":m("vehicle","hev","",{ev_analytics_vehicle_type:"hev"}),"sensor.er":m("electric_range",0,"km"),"sensor.fr":m("fuel_range",510,"km"),"sensor.tank":m("fuel_level",70,"%"),"sensor.f":m("fuel_consumption",5.2,"L/100 km"),"sensor.range":m("range",999,"km")}};
+ const D=registry.get("ev-vehicle-studio"),S=registry.get("ev-studio-statistics");
+ const card=new D();card.setConfig({});card.hass=h;
+ assert.equal(card.electricRange.textContent,"0 km");assert.equal(card.fuelRange.textContent,"510 km");assert.doesNotMatch(text(card.overview),/999 km|510 \+ 0/);
+ const stats=new S();stats.setConfig({});stats.hass=h;
+ assert.match(text(stats.details.card),/Elektrische Reichweite/);assert.match(text(stats.details.panel),/5,2 L\/100 km/);
+ const flat=n=>[n,...n.children.flatMap(flat)];
+ assert.equal(flat(stats.details.card).find(n=>n.attributes.role==="tab"&&n.textContent==="Laden").hidden,true);
+ stats.hass={...h,states:{...h.states,"sensor.profile":m("vehicle","phev","",{ev_analytics_vehicle_type:"phev"}),"sensor.a":m("soc",44,"%",{ev_analytics_vehicle_type:"phev"}),"sensor.er":m("electric_range","unavailable","km")}};
+ assert.equal(flat(stats.details.card).find(n=>n.attributes.role==="tab"&&n.textContent==="Laden").hidden,false);
+ assert.match(text(stats.details.card),/Elektrische Reichweite —/);assert.match(text(stats.details.card),/Verbrennerreichweite 510 km/);
 });

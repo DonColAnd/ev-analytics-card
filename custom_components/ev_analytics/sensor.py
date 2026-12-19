@@ -2,11 +2,13 @@
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity, SensorStateClass
 from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfEnergy, UnitOfLength, UnitOfTime
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
-from .const import DOMAIN
+from .const import DOMAIN, HYBRID
 from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 
 SENSORS = {
+    "vehicle": ("Vehicle profile", None, None, None),
     "soc": ("Battery level", PERCENTAGE, SensorDeviceClass.BATTERY, SensorStateClass.MEASUREMENT),
     "odometer": ("Odometer", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.TOTAL_INCREASING),
     "range": ("Realistic remaining range", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
@@ -46,9 +48,24 @@ SENSORS = {
 }
 
 
+HYBRID_SENSORS = {
+    "electric_range": ("Reported electric range", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
+    "fuel_range": ("Reported combustion range", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
+    "fuel_level": ("Fuel level", PERCENTAGE, None, SensorStateClass.MEASUREMENT),
+    "fuel_consumption": ("Reported fuel consumption", "L/100 km", None, SensorStateClass.MEASUREMENT),
+}
+
+
 async def async_setup_entry(hass, entry, async_add_entities):
     runtime = entry.runtime_data
     values = dict(SENSORS)
+    if not runtime.electric_only:
+        for key in list(values):
+            if key.startswith("ledger_") or key in ("range","expected_consumption","driving_energy","trip_energy","trip_consumption","trip_cost"):
+                values.pop(key)
+            elif runtime.vehicle_type == HYBRID and (key.startswith("last_charge_") or key in ("since_charge","charge_history")):
+                values.pop(key)
+        values.update(HYBRID_SENSORS)
     if runtime.poller is not None:
         values["polling_profile"] = ("Smart polling profile", None, None, None)
     async_add_entities(EVSensor(runtime, key, description) for key, description in values.items())
@@ -101,7 +118,12 @@ class EVSensor(SensorEntity):
     def extra_state_attributes(self):
         attrs = {"ev_analytics_key": self.key, "ev_analytics_vehicle": self.runtime.entry.entry_id}
         v = self.runtime.values
-        if self.key == "soc":
+        if self.key in ("soc", "vehicle"):
+            if self.runtime.electric_only:
+                eid = er.async_get(self.runtime.hass).async_get_entity_id("sensor", DOMAIN, f"{self.runtime.entry.entry_id}_soc")
+                if eid:
+                    attrs["ev_analytics_vehicle_key"] = eid
+            attrs["ev_analytics_vehicle_type"] = self.runtime.vehicle_type
             attrs["ev_analytics_name"] = self.runtime.entry.title
             sources = {"ignition": "ignition", "charging": "charging", "plug": "plug",
                        "lock": "display_lock" if self.runtime.data.get("display_lock") else "poll_lock",

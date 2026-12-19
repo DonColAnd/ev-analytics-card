@@ -381,6 +381,51 @@ async def main():
             assert lr.values["ledger_last_trip_cost"]==8.4
             print("HA runtime: weighted ledger, live tariff selector and state events, trip values and persistence verified.")
 
+            # Use two distinct explicitly reported hybrid ranges, never a sum.
+            hass.states.async_set("sensor.smoke_hybrid_electric","0",{"unit_of_measurement":"km"})
+            hass.states.async_set("sensor.smoke_hybrid_fuel","250",{"unit_of_measurement":"mi"})
+            hass.states.async_set("sensor.smoke_hybrid_level","51",{"unit_of_measurement":"%"})
+            hass.states.async_set("sensor.smoke_hybrid_consumption","5.8",{"unit_of_measurement":"L/100 km"})
+            for mode in ("hev","phev"):
+                odometer,ready_eid=f"sensor.smoke_odo_{mode}",f"binary_sensor.smoke_ready_{mode}"
+                hass.states.async_set(odometer,"1000",{"unit_of_measurement":"km"})
+                hass.states.async_set(ready_eid,"off")
+                fid=(await flow.async_init(DOMAIN,context={"source":"user"}))["flow_id"]
+                step=await flow.async_configure(fid,{"name":mode,"vehicle_type":mode,"odometer":odometer,"ignition":ready_eid})
+                assert step["step_id"]=="optional",step
+                keys={str(k) for k in step["data_schema"].schema}
+                assert ("charging" in keys)==(mode=="phev"),keys
+                if mode=="phev":
+                    invalid=await flow.async_configure(fid,{"electric_range":"sensor.smoke_hybrid_fuel","fuel_range":"sensor.smoke_hybrid_fuel"})
+                    assert invalid["errors"]=={"fuel_range":"different_entities"},invalid
+                step=await flow.async_configure(fid,{"electric_range":"sensor.smoke_hybrid_electric","fuel_range":"sensor.smoke_hybrid_fuel",
+                    "fuel_level":"sensor.smoke_hybrid_level","fuel_consumption":"sensor.smoke_hybrid_consumption"})
+                if mode=="phev":
+                    assert step["step_id"]=="calibration",step
+                    step=await flow.async_configure(fid,{})
+                assert step["step_id"]=="dashboard",step
+                result=await flow.async_configure(fid,{})
+                assert result["type"] is FlowResultType.CREATE_ENTRY,result
+                await hass.async_block_till_done()
+                ent=result["result"];rr=ent.runtime_data
+                exposed={st.attributes["ev_analytics_key"]:st for st in hass.states.async_all("sensor")
+                         if st.attributes.get("ev_analytics_vehicle")==ent.entry_id}
+                assert exposed["vehicle"].attributes["ev_analytics_vehicle_type"]==mode,exposed
+                assert float(exposed["electric_range"].state)==0 and float(exposed["fuel_range"].state)==402.34,exposed
+                assert "range" not in exposed and "ledger_total_cost" not in exposed
+                assert ("charge_history" in exposed)==(mode=="phev")
+                hass.states.async_set(ready_eid,"on")
+                await ready(lambda:rr.tracker.trip_start_at is not None)
+                hass.states.async_set(odometer,"1018",{"unit_of_measurement":"km"})
+                hass.states.async_set(ready_eid,"off")
+                await ready(lambda:rr.tracker.off_since is not None)
+                rr.tracker.off_since-=310
+                rr.refresh()
+                rr.learner.pending["until"]=0
+                rr.refresh()
+                assert rr.values["trips"][-1]["km"]==18 and rr.values["trips"][-1]["kwh"] is None
+            print("HA runtime: HEV and PHEV setup without SOC, separate normalized ranges, optional fuel telemetry and mixed-trip handling verified.")
+
         finally:
             await hass.async_stop(force=True)
 

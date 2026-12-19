@@ -17,6 +17,7 @@ from .const import (
     FACTORY_RANGE, FALLBACK, IGNITION, ODOMETER, PHONE, PLUG, SIGNALS, SOC, OUTDOOR_TEMP, RANGE_LEARNING,
     EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
+from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
 from .tracker import Tracker, valid
 from . import cost_ledger
 from .range_learning import RangeLearner, outside_celsius
@@ -29,14 +30,17 @@ EVCC_PV_SHARE = "evcc_pv_share"
 
 
 class Runtime:
-    def __init__(self, hass, entry, store, tracker, learner):
+    def __init__(self, hass, entry, store, tracker, learner, mode_archive=None):
         self.hass = hass
         self.entry = entry
         self.data = entry.data
         self.store = store
         self.tracker = tracker
         self.learner = learner
-        self.learn = entry.data.get(RANGE_LEARNING, True)
+        self.mode_archive = mode_archive or {}
+        self.vehicle_type = entry.data.get(VEHICLE_TYPE, BATTERY_EV)
+        self.electric_only = self.vehicle_type == BATTERY_EV
+        self.learn = self.electric_only and entry.data.get(RANGE_LEARNING, True)
         if not self.learn:
             self.learner.reset_training_window()
         self.values = {}
@@ -68,6 +72,23 @@ class Runtime:
         unit = state.attributes.get("unit_of_measurement")
         factor = {None: 1.0, "km": 1.0, "m": .001, "mi": 1.609344}.get(unit)
         return n * factor if factor is not None else None
+
+    def hybrid_reading(self, key):
+        state = self.state(key)
+        if not state:
+            return None
+        try:
+            value = float(state.state)
+        except (ValueError,TypeError):
+            return None
+        unit = state.attributes.get("unit_of_measurement")
+        if key in ("electric_range", "fuel_range"):
+            factor = {"km": 1.0, "mi": 1.609344, "m": .001}.get(unit)
+            return round(value * factor, 2) if factor is not None and valid(value) else None
+        if key == "fuel_level":
+            return value if unit in ("%", None) and valid(value,0,100) else None
+        # Do not silently use volume, fuel flow, or economy in mpg as L/100 km.
+        return value if unit in ("L/100 km", "l/100 km", "L/100km", "l/100km") and valid(value) else None
 
     def grid_total(self):
         state = self.state(EVCC_GRID_TOTAL)
@@ -118,7 +139,7 @@ class Runtime:
         return value if valid(value,-10,10) else None
 
     def snapshot(self):
-        return {"source_odometer": self.data[ODOMETER], "source_soc": self.data[SOC],
+        return {"vehicle_type": self.vehicle_type, "mode_archive": self.mode_archive, "source_odometer": self.data[ODOMETER], "source_soc": self.data.get(SOC),
                 "source_ignition": self.data[IGNITION], "data": asdict(self.tracker),
                 "temperature_source": self.data.get(OUTDOOR_TEMP), "learning": asdict(self.learner),
                 "grid_source": self.data.get(EVCC_GRID_TOTAL), "cost_source": self.data.get(EVCC_SESSION_COST), "rate_source": self.data.get(EVCC_SESSION_RATE), "pv_source": self.data.get(EVCC_PV_SHARE), "wall_identity": [self.data.get(EVCC_VEHICLE), self.data.get(EVCC_VALUE)]}
@@ -147,7 +168,7 @@ class Runtime:
             except (ValueError, TypeError):
                 pass
         values = self.tracker.observe(
-            now=now, km=km, soc=soc, ignition=self.switch(IGNITION),
+            now=now, km=km, soc=soc if self.electric_only or self.data.get(CAPACITY) else None, ignition=self.switch(IGNITION),
             phone=self.switch(PHONE) is True or (self.poller is not None and self.poller.phone() is True),
             charging=charging,
             wall_charging=wall_charging, wall_connected=self.switch(EVCC_CONNECTED),
@@ -158,6 +179,7 @@ class Runtime:
             efficiency=self.data.get(CHARGE_EFFICIENCY,90)/100,
             currency=self.hass.config.currency, session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
             pv_share=pv_share, pv_at=pv_state.last_updated.timestamp() if pv_share is not None else None,
+            electric_only=self.electric_only, plug_in=self.vehicle_type!=HYBRID,
         )
         self.learner.observe(before, self.tracker, now, km, soc, temperature,
                              charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
@@ -180,12 +202,17 @@ class Runtime:
         values.update(trip_history=len(trips), trips=trips,
                       odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
                       soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
-                      soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
+                      vehicle=self.vehicle_type, soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
                       full_range=full_range, expected_consumption=round(100*self.tracker.capacity_kwh/full_range,2), uses_fallback=estimate is None and reference is None,
                       range_basis=basis or ("since_charge" if reference else "starting_value"),
                       last_charge_full_range=reference, learned_ranges=len(self.learner.samples),
                       comparable_temperature_samples=matching, outside_temperature_c=temperature,
                       charge_reference_km=self.tracker.ref_km, charge_reference_soc=self.tracker.ref_soc)
+        if not self.electric_only:
+            values.update({key:self.hybrid_reading(key) for key in HYBRID_FIELDS})
+            for key in ("range","full_range","expected_consumption","range_basis","driving_energy",
+                        "trip_consumption","trip_cost","trip_energy"):
+                values[key] = None
         if self.poller is not None:
             values.update(self.poller.diagnostics())
         if before != asdict(self.tracker) or before_learning != asdict(self.learner):
@@ -204,7 +231,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/studio-details.js", str(Path(__file__).parent / "studio-details.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.6")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.7")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -215,6 +242,8 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             runtime = runtimes.get(selected)
         if runtime is None:
             raise HomeAssistantError("Select the EV Analytics config entry.")
+        if not runtime.electric_only:
+            raise HomeAssistantError("Manual range references are only available for battery EVs.")
         km, soc = call.data["odometer_km"], call.data["battery_percent"]
         if not valid(km) or not valid(soc, 0, 100):
             raise HomeAssistantError("Use a non-negative odometer and a battery percentage between 0 and 100.")
@@ -285,13 +314,22 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
 async def async_setup_entry(hass, entry):
     store = Store(hass, 1, f"{DOMAIN}.{entry.entry_id}")
     saved = await store.async_load() or {}
+    kind = entry.data.get(VEHICLE_TYPE, BATTERY_EV)
+    last_kind = saved.get("vehicle_type", BATTERY_EV)
+    mode_archive = saved.pop("mode_archive", {})
+    switching = bool(saved) and last_kind != kind
+    if switching:
+        # Keep the old accounting intact without aggregating across modes.
+        if last_kind in (BATTERY_EV, PLUG_IN_HYBRID, HYBRID):
+            mode_archive[last_kind] = saved
+        saved = mode_archive.pop(kind, {})
     if (saved.get("source_odometer"), saved.get("source_soc"), saved.get("source_ignition")) != (
-        entry.data[ODOMETER], entry.data[SOC], entry.data[IGNITION]
+        entry.data[ODOMETER], entry.data.get(SOC), entry.data[IGNITION]
     ):
         saved = {}
-    tracker = Tracker.from_store(saved.get("data"), entry.data[FALLBACK], entry.data[CAPACITY])
+    tracker = Tracker.from_store(saved.get("data"), entry.data.get(FALLBACK,304), entry.data.get(CAPACITY,1))
     # Never span a meter or EVCC identity change in one accounting window.
-    if tracker.charge_session and (saved.get("grid_source") != entry.data.get(EVCC_GRID_TOTAL)
+    if tracker.charge_session and (switching or saved.get("grid_source") != entry.data.get(EVCC_GRID_TOTAL)
             or saved.get("cost_source") != entry.data.get(EVCC_SESSION_COST)
             or saved.get("rate_source") != entry.data.get(EVCC_SESSION_RATE)
             or saved.get("wall_identity") != [entry.data.get(EVCC_VEHICLE), entry.data.get(EVCC_VALUE)]):
@@ -299,12 +337,18 @@ async def async_setup_entry(hass, entry):
     if tracker.charge_session and saved.get("pv_source") != entry.data.get(EVCC_PV_SHARE):
         tracker.charge_session.pop("evcc_pv_share", None)
         tracker.charge_session["pv_capture_after"] = dt_util.utcnow().timestamp()
+    if switching:
+        tracker.trip_start_at = tracker.trip_start_km = tracker.trip_start_soc = None
+        tracker.off_since = tracker.trip_stop_soc = tracker.correction_start = tracker.correction_until = None
+        tracker.park_km = tracker.park_floor_soc = None
     learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
-    runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner)
+    runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner, mode_archive)
     runtime.refresh()
+    if switching:
+        await store.async_save(runtime.snapshot())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN][entry.entry_id] = runtime
-    entries = {entry.data[k] for k in (*SIGNALS, EVCC_PV_SHARE) if entry.data.get(k)}
+    entries = {entry.data[k] for k in (*SIGNALS, EVCC_PV_SHARE, *HYBRID_FIELDS) if entry.data.get(k)}
     entry.async_on_unload(async_track_state_change_event(hass, entries, runtime.refresh))
     entry.async_on_unload(async_track_time_interval(hass, runtime.refresh, timedelta(seconds=30)))
     if runtime.poller is not None:

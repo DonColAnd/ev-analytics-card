@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.6";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.7";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -595,22 +595,25 @@ export function ultraVehicles(hass, config={}) {
     if (!groups.has(attr.ev_analytics_vehicle)) groups.set(attr.ev_analytics_vehicle,{id:attr.ev_analytics_vehicle,entities:{}});
     const group = groups.get(attr.ev_analytics_vehicle);
     group.entities[attr.ev_analytics_key] = id;
-    if (attr.ev_analytics_key === "soc") {
+    if (["soc","vehicle"].includes(attr.ev_analytics_key)) {
+      if(attr.ev_analytics_vehicle_key)group.vehicleKey=attr.ev_analytics_vehicle_key;
       group.evcc = attr.ev_analytics_evcc ?? {};
+      group.vehicleType = ["phev","hev"].includes(attr.ev_analytics_vehicle_type)?attr.ev_analytics_vehicle_type:"bev";
       group.name = attr.ev_analytics_name || attr.friendly_name?.replace(/ Battery level$/i,"") || id;
       group.sources = Object.fromEntries(Object.entries(attr.ev_analytics_sources ?? {}).filter(([k,v])=>ULTRA_KEYS.includes(k)&&typeof v==="string"&&(k==="location"?locationPattern:ultraPattern).test(v)));
       for(const field of ["image","interior_image"]){const path=imagePath(attr.ev_analytics_images?.[field]);if(path)group.sources[field]=path;}
     }
   }
-  let result = [...groups.values()].filter(g=>g.entities.soc);
-  if (config.vehicle) result = result.filter(g=>g.entities.soc===config.vehicle);
+  let result = [...groups.values()].filter(g=>g.entities.vehicle||g.entities.soc);
+  for(const g of result)g.anchor=g.vehicleType==="bev"?(g.vehicleKey??g.entities.soc??g.entities.vehicle):(g.entities.vehicle??g.entities.soc);
+  if (config.vehicle) result = result.filter(g=>g.anchor===config.vehicle||g.entities.soc===config.vehicle||g.entities.vehicle===config.vehicle);
   return result.map(g=>{
     const settings = { ...g.sources, ...(result.length===1 ? Object.fromEntries(Object.entries(config).filter(([k])=>k!=="vehicles"&&k!=="vehicle"&&k!=="type")) : {}),
-      ...config.vehicles?.[g.entities.soc] };
+      ...(config.vehicles?.[g.anchor]??config.vehicles?.[g.entities.soc]) };
     for(const field of ["image","interior_image"]){
       // A per-vehicle picture or upload takes precedence over a legacy top-level
       // picture, and an explicitly cleared value disables the inherited image.
-      const nested=config.vehicles?.[g.entities.soc]??{};
+      const nested=config.vehicles?.[g.anchor]??config.vehicles?.[g.entities.soc]??{};
       const scope=[nested,...(result.length===1?[config]:[]),g.sources].find(v=>v&&
         (Object.hasOwn(v,field)||Object.hasOwn(v,field+"_upload")));
       if(scope){settings[field]=imagePath(scope[field])??imagePath(scope[field+"_upload"]);settings[field+"_upload"]=scope[field+"_upload"];}
@@ -971,7 +974,20 @@ export function registerCards(registry = window.customElements) {
     }
   }
   const studioTag="ev-vehicle-studio";
-  if(!registry.get(studioTag))registry.define(studioTag, createStudioCard({elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe}));
+  const studioDeps={elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe};
+  if(!registry.get(studioTag))registry.define(studioTag,createStudioCard(studioDeps));
+  for (const [mode,title,description] of [
+    ["controls","Studio Vehicle Controls","Standalone top-view vehicle controls"],
+    ["statistics","Studio Statistics","Standalone trip, consumption and charging analysis"],
+  ]){
+    const type="ev-studio-"+mode;
+    if(!registry.get(type)){
+      const Card=createStudioCard(studioDeps,mode);
+      if(mode==="statistics")delete Card.getConfigElement;
+      registry.define(type,Card);
+    }
+    if(!window.customCards.some(card=>card.type===type))window.customCards.push({type,name:"EV Analytics: "+title,description,preview:true});
+  }
   if(!window.customCards.some(card=>card.type===studioTag))window.customCards.push({type:studioTag,name:"EV Analytics: Studio Dashboard",description:"Premium two-page vehicle overview and controls, charging animation, insights and location",preview:true});
   const tag = "ev-vehicle-ultra";
   if (!registry.get(tag)) registry.define(tag, UltraCard);

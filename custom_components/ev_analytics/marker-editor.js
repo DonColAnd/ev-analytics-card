@@ -7,7 +7,7 @@ const position=(value,fallback)=>{
 const safeEntity=v=>typeof v==="string"&&/^(sensor|binary_sensor|switch|lock|cover|button|climate|select|number|light|input_boolean|input_number|input_select)\.[a-z0-9_]+$/.test(v);
 const safeIcon=v=>typeof v==="string"&&/^mdi:[a-z0-9-]+$/.test(v)?v:"mdi:information-outline";
 
-export const GLOBAL_STUDIO_FIELDS=["vehicle","image_scale","image_offset","interior_scale","interior_offset","animation_speed","normal_color","active_color","pv_color","accent_color","hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_charging_info","hide_range_explanation"];
+export const GLOBAL_STUDIO_FIELDS=["vehicle","image_scale","image_offset","interior_scale","interior_offset","animation_speed","normal_color","active_color","pv_color","accent_color","hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_controls","hide_charging_info","hide_range_explanation"];
 export function studioSettings(config,group){
   // Top-level entity/image/marker settings belong only to a single vehicle.
   // Never reuse another vehicle's control when this group has no mapped entity.
@@ -72,7 +72,7 @@ export function placeMarker(config,group,marker,x,y){
   const next={x:position(x,marker.x),y:position(y,marker.y)};
   const patch=marker.customIndex!==undefined?{markers:(group.settings.markers??[]).map((m,i)=>i===marker.customIndex?{...m,...next}:m)}:
     {[marker.xKey]:next.x,[marker.yKey]:next.y};
-  return vehicleFields(config,group.entities.soc,patch);
+  return vehicleFields(config,(group.anchor??group.entities.soc),patch);
 }
 
 /* Both the dashboard and the layout editor use the same picture frame.
@@ -172,11 +172,11 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
     refresh(force=false){
       if(this.drag)return;
       const groups=ultraVehicles(this._hass,this.config);
-      const group=groups.find(g=>g.entities.soc===this.vehicle)??groups[0];
-      this.vehicle=group?.entities.soc;this.group=group;
-      const key=JSON.stringify([this.config,groups.map(g=>[g.entities.soc,g.name,g.settings]),this.vehicle]);
+      const group=groups.find(g=>(g.anchor??g.entities.soc)===this.vehicle)??groups[0];
+      this.vehicle=group?.anchor??group?.entities.soc;this.group=group;
+      const key=JSON.stringify([this.config,groups.map(g=>[g.anchor??g.entities.soc,g.name,g.settings]),this.vehicle]);
       if(!force&&key===this.key)return;this.key=key;
-      this.car.replaceChildren(...groups.map(g=>{const o=elem("option",g.name);o.value=g.entities.soc;return o;}));this.car.value=this.vehicle??"";this.car.disabled=!groups.length;
+      this.car.replaceChildren(...groups.map(g=>{const o=elem("option",g.name);o.value=g.anchor??g.entities.soc;return o;}));this.car.value=this.vehicle??"";this.car.disabled=!groups.length;
       this.markers=group?markerLayout(studioSettings(this.config,group),defaults):[];
       this.marker=this.markers.some(m=>m.key===this.marker)?this.marker:this.markers[0]?.key;
       this.frame=makeImageFrame(elem,group?.settings.interior_image,group?group.name+" top-view":"Generic vehicle top-view");
@@ -266,7 +266,7 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
         else if(patch[k])patch[k+"_upload"]="";
       }
       if(!Object.keys(patch).length)return;
-      this.emit(perCar?vehicleFields(this.config,this.group.entities.soc,patch):{...this.config,...patch});
+      this.emit(perCar?vehicleFields(this.config,(this.group.anchor??this.group.entities.soc),patch):{...this.config,...patch});
     }
   };
 }

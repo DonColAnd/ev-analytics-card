@@ -38,6 +38,9 @@ export const DETAIL_CSS=`
 
 const DE={
  "Analysis":"Auswertung","7 days":"7 Tage","30 days":"30 Tage","90 days":"90 Tage","Period":"Zeitraum",
+ "Recorded trips":"Erfasste Fahrten","Reported electric range":"Elektrische Reichweite","Reported combustion range":"Verbrennerreichweite","Fuel level":"Tankfüllstand","Reported fuel consumption":"Gemeldeter Kraftstoffverbrauch",
+ "Hybrid ranges and fuel values are reported by the vehicle. They are not combined or inferred from battery changes.":"Reichweiten und Kraftstoffwerte kommen direkt vom Fahrzeug. Sie werden weder addiert noch aus Akkuänderungen abgeleitet.",
+ "Electric driving consumption and costs are not estimated from mixed hybrid trips.":"Aus gemischten Hybridfahrten werden keine elektrischen Fahrverbräuche oder Fahrtkosten geschätzt.",
  "Distance":"Strecke","Avg. use":"Ø Verbrauch","Avg. driving cost":"Ø Fahrtkosten","Consumption":"Verbrauch",
  "Trips":"Fahrten","Charging":"Laden","Statistics":"Statistik","trips":"Fahrten","priced":"bepreist","with energy data":"mit Energiedaten",
  "Save price":"Preis speichern","Electricity price per grid kWh":"Strompreis pro bezogener kWh","Price / kWh":"Preis pro kWh","Enter a price from 0 to 10.":"Gib einen Preis von 0 bis 10 ein.","Saving…":"Wird gespeichert…","Saved":"Gespeichert","Could not save this price. Check that the record still exists and has an energy estimate.":"Preis konnte nicht gespeichert werden. Prüfe, ob der Eintrag noch existiert und eine Energieschätzung enthält.","Electricity price":"Strompreis",
@@ -88,8 +91,9 @@ export function studioDetails(owner,d){
  const tabButtons=tabOpts.map(([key,label])=>{const b=action(t(label),"",()=>show(key,true));b.textContent=t(label);b.setAttribute("role","tab");b.setAttribute("id",id+"-"+key);b.setAttribute("aria-controls",id);return b;});
  tabs.append(...tabButtons);
  tabs.addEventListener("keydown",ev=>{
+  const n=current?.type==="hev"?2:3;
   let i=tabOpts.findIndex(([key])=>key===tab);
-  if(ev.key==="ArrowRight")i=(i+1)%3;else if(ev.key==="ArrowLeft")i=(i+2)%3;else if(ev.key==="Home")i=0;else if(ev.key==="End")i=2;else return;
+  if(ev.key==="ArrowRight")i=(i+1)%n;else if(ev.key==="ArrowLeft")i=(i+n-1)%n;else if(ev.key==="Home")i=0;else if(ev.key==="End")i=n-1;else return;
   ev.preventDefault();show(tabOpts[i][0],true);
  });
  const buttons=[7,30,90].map(n=>{const b=action(t(n+" days"),"",()=>{if(days===n)return;days=n;picked=null;draw();});b.textContent=t(n+" days");return b;});
@@ -121,13 +125,23 @@ export function studioDetails(owner,d){
  }
  function draw(){
   if(!current)return;
-  const s=data(),label=current.currency;
+  const s=data(),label=current.currency,hybrid=current.type!=="bev";
+  tabButtons[2].hidden=current.type==="hev";
+  tabs.style.gridTemplateColumns=current.type==="hev"?"repeat(2,minmax(0,1fr))":"";
+  if(current.type==="hev"&&tab==="charges")tab="usage";
   name.textContent=current.name;
   buttons.forEach((b,i)=>mark(b,"aria-pressed",[7,30,90][i]===days));
+  if(hybrid){
+    const reading=(k)=>format(nz(owner._hass?.states?.[current.ids[k]]?.state),"km");
+    kpis.replaceChildren(agg("Distance",s.trips.length?f(s.km):"—","km",s.trips.length+" "+t("trips")),
+      agg("Reported electric range",reading("electric_range"),"",""),agg("Reported combustion range",reading("fuel_range"),"",""));
+    note.textContent=t("Hybrid ranges and fuel values are reported by the vehicle. They are not combined or inferred from battery changes.");
+  }else{
   kpis.replaceChildren(agg("Distance",s.trips.length?f(s.km):"—","km",s.trips.length+" "+t("trips")),
     agg("Avg. use",f(s.avg,1),"kWh/100 km",s.energyKm<s.km?coverage(s.energyKm,s.km,"with energy data"):t("Distance weighted")),
     agg("Avg. driving cost",f(s.avgCost,2),label+"/100 km",coverage(s.coveredKm,s.km,"priced")));
   note.textContent=t("Only fully priced trips count toward driving costs. Missing prices are not zero.");
+  }
   stay(tab);drawPanel(s);
  }
  function drawPanel(s=data()){
@@ -153,6 +167,15 @@ export function studioDetails(owner,d){
   return a;
  }
  function usage(s){
+  if(current.type!=="bev"){
+    const metrics=[];
+    for(const [label,k,u] of [["Fuel level","fuel_level","%"],["Reported fuel consumption","fuel_consumption","L/100 km"]]){
+      const n=nz(owner._hass?.states?.[current.ids[k]]?.state);
+      if(n!==null)metrics.push([label,format(n,u,1)]);
+    }
+    panel.replaceChildren(section("Consumption",""),...(metrics.length?[grid(metrics)]:[]),hint("Electric driving consumption and costs are not estimated from mixed hybrid trips."));
+    return;
+  }
   const graph=mk("div"), plots=[...s.measured].reverse();
   if(plots.length){
    const maximum=Math.max(15,Math.ceil(Math.max(...plots.map(rate))/15)*15);
@@ -185,11 +208,13 @@ export function studioDetails(owner,d){
  function trips(s){
   const list=s.trips.map(r=>{
    const full=priced(r),cost=full?money(r.allocatedCost,current.currency):t("Not priced"),start=nz(r.startSoc),end=nz(r.endSoc);
-   const b=fold(tripKey(r),stamp(r.end)+" · "+format(r.km,"km",1),"sd-row",format(rate(r),"kWh/100 km",1),cost);
+   const mixed=current.type!=="bev";
+   const b=fold(tripKey(r),stamp(r.end)+" · "+format(r.km,"km",1),"sd-row",mixed?"":format(rate(r),"kWh/100 km",1),mixed?"":cost);
+   if(mixed){b.append(grid([["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)]]));return b;}
    const metrics=[["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)],["Battery energy",format(r.kwh,"kWh",2)],["Allocated cost per 100 km",full?money(100*r.allocatedCost/r.km,current.currency):"—"]];
-   if(start!==null&&start>=0&&start<=100&&end!==null&&end>=0&&end<=100)metrics.push(["Battery level",percent(start)+" → "+percent(end)]);
+   if(current.type==="bev"&&start!==null&&start>=0&&start<=100&&end!==null&&end>=0&&end<=100)metrics.push(["Battery level",percent(start)+" → "+percent(end)]);
    b.append(grid(metrics),hint(full?"Cost from the energy mix at the time of the trip.":"A reliable cost is missing for at least part of this trip."));
-   const editor=r.kwh!==null?priceEditor(owner,owner._hass,current.id,"trip",r.recordId,r.price,r.currency,t):null;
+   const editor=current.type==="bev"&&r.kwh!==null?priceEditor(owner,owner._hass,current.id,"trip",r.recordId,r.price,r.currency,t):null;
    if(editor||r.cost!==null){const p=mk("div");p.append(hint(t("Replacement cost estimate")+": "+money(r.cost,r.currency??current.currency)));if(editor)p.append(editor);b.append(p);}
    return b;
   });
@@ -227,10 +252,10 @@ export function studioDetails(owner,d){
   const h=owner._hass,chargeState=h?.states?.[ids.charge_history],tripState=h?.states?.[ids.trip_history];
   const charges=chargeState&&!["unknown","unavailable"].includes(chargeState.state)&&Array.isArray(chargeState.attributes?.charges)?chargeState.attributes.charges.slice(-40):[];
   const trips=tripState&&!["unknown","unavailable"].includes(tripState.state)?readTripHistory(h,ids.trip_history):[];
-  const next={id:group.id,name:group.name,hide:!!c.hide_range_explanation,ids,values,attrs,trips,charges,currency:h?.config?.currency||"EUR"};
+  const next={id:group.id,name:group.name,type:group.vehicleType??"bev",hide:!!c.hide_range_explanation,ids,values,attrs,trips,charges,currency:h?.config?.currency||"EUR"};
   const a={full_range:attrs.full_range,range_basis:attrs.range_basis,learned_ranges:attrs.learned_ranges,comparable_temperature_samples:attrs.comparable_temperature_samples,outside_temperature_c:attrs.outside_temperature_c,charge_reference_source:attrs.charge_reference_source};
-  const shown=Object.fromEntries(["driving_energy","ledger_price_per_kwh","ledger_battery_value","ledger_price_coverage","ledger_total_cost","expected_consumption"].map(k=>[k,values[ids[k]]]));
-  const key=JSON.stringify([next.id,next.name,next.hide,trips,charges,next.currency,a,shown,Math.floor(Date.now()/86400000)]);
+  const shown=Object.fromEntries(["driving_energy","ledger_price_per_kwh","ledger_battery_value","ledger_price_coverage","ledger_total_cost","expected_consumption","electric_range","fuel_range","fuel_level","fuel_consumption"].map(k=>[k,values[ids[k]]]));
+  const key=JSON.stringify([next.id,next.name,next.type,next.hide,trips,charges,next.currency,a,shown,Math.floor(Date.now()/86400000)]);
   if(currentKey!==key){
     const keep=owner.shadowRoot?.activeElement,selection=keep?.getAttribute("aria-label");
     const parent=keep?.closest?.("[data-record]"), record=parent?.getAttribute("data-record");
