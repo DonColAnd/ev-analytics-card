@@ -80,16 +80,59 @@ export function placeMarker(config,group,marker,x,y){
  * Markers use percentages of that frame, including transparent image padding. */
 export const FRAME_CSS=`
 .image-bound{position:relative;display:grid;place-items:center;min-width:0;width:fit-content;max-width:100%;margin:auto}
-.image-bound:not([data-generic="true"]){width:min(100%,calc(var(--frame-width,226px) * var(--frame-multiplier,1)))}
-.image-bound>img{display:block;width:100%;height:auto;max-width:100%;grid-area:1/1;border-radius:16px;pointer-events:none;-webkit-user-drag:none}
-.image-bound[data-generic="true"]{width:min(78%,calc(226px * var(--frame-multiplier,1)));aspect-ratio:1/2}
+.image-bound:not([data-generic="true"]){width:min(100%,calc(var(--frame-height,430px) * var(--frame-ratio,.5) * var(--top-scale,1)))}
+.image-bound>img{display:block;width:100%;height:auto;max-width:100%;grid-area:1/1;border-radius:0;pointer-events:none;-webkit-user-drag:none}
+.image-bound[data-cutout="true"]>img{opacity:0}
+.image-bound>canvas{display:block;width:100%;height:auto;grid-area:1/1;pointer-events:none}
+.image-bound[data-generic="true"]{width:min(78%,calc(var(--frame-height,430px) * .5 * var(--top-scale,1)));aspect-ratio:1/2}
 .image-bound[data-generic="true"]>img{display:none}
 .generic-top{position:absolute;inset:2% 5%;border:2px solid var(--divider-color,#999);border-radius:32% 32% 25% 25%;background:var(--secondary-background-color,rgba(127,127,127,.09));display:grid;place-items:center;overflow:hidden}
 .generic-top:before{content:"";position:absolute;inset:19% 14% 18%;border:2px solid var(--divider-color,#999);border-radius:24% 24% 18% 18%;background:linear-gradient(to bottom,transparent 9%,rgba(127,127,127,.17) 10%,rgba(127,127,127,.17) 26%,transparent 27%,transparent 76%,rgba(127,127,127,.17) 77%,rgba(127,127,127,.17) 91%,transparent 92%)}
 .generic-top:after{content:"";position:absolute;inset:40% 15% 23%;background:linear-gradient(to right,rgba(127,127,127,.22) 46%,transparent 46%,transparent 54%,rgba(127,127,127,.22) 54%);border-radius:12%}
 .image-bound:not([data-generic="true"])>.generic-top{display:none}
 `;
-export function makeImageFrame(elem,path,alt){
+// Only remove light, low-chroma pixels connected to the outside of an opaque
+// studio background. Never touch isolated highlights, the interior or existing
+// alpha. Preserve the full canvas (and thus every saved marker coordinate).
+export function clearLightBackground(pixels,w,h){
+  if(w<8||h<8||pixels.length!==w*h*4)return false;
+  const neutral=(i,minimum)=>Math.min(pixels[i],pixels[i+1],pixels[i+2])>=minimum&&Math.max(pixels[i],pixels[i+1],pixels[i+2])-Math.min(pixels[i],pixels[i+1],pixels[i+2])<=32;
+  // Require a uniformly light opaque background at all four corners.
+  const pad=Math.max(1,Math.floor(Math.min(w,h)*.014));
+  let light=0,count=0;
+  for(const x0 of [0,w-pad])for(const y0 of [0,h-pad])for(let y=y0;y<y0+pad;y++)for(let x=x0;x<x0+pad;x++){
+    const i=(y*w+x)*4;count++;if(pixels[i+3]<250)return false;if(neutral(i,170))light++;
+  }
+  if(light/count<.94)return false;
+  const size=w*h,seen=new Uint8Array(size),queue=new Int32Array(size);
+  let head=0,tail=0;
+  const add=idx=>{
+    if(seen[idx])return;seen[idx]=1;
+    const i=idx*4;if(pixels[i+3]<250||!neutral(i,158))return;
+    queue[tail++]=idx;
+  };
+  for(let x=0;x<w;x++){add(x);add((h-1)*w+x);}
+  for(let y=1;y<h-1;y++){add(y*w);add(y*w+w-1);}
+  while(head<tail){
+    const idx=queue[head++],x=idx%w;
+    if(x>0)add(idx-1);if(x<w-1)add(idx+1);if(idx>=w)add(idx-w);if(idx<size-w)add(idx+w);
+  }
+  // Reject implausibly tiny or nearly full-image masks before changing pixels.
+  if(tail<size*.025||tail>size*.82)return false;
+  for(let j=0;j<tail;j++){const i=queue[j]*4;pixels[i+3]=0;}
+  return true;
+}
+function renderCutout(elem,frame,img){
+  try{
+    const factor=Math.min(1,1400/Math.max(img.naturalWidth,img.naturalHeight));
+    const canvas=elem("canvas");canvas.width=Math.max(1,Math.round(img.naturalWidth*factor));canvas.height=Math.max(1,Math.round(img.naturalHeight*factor));
+    const ctx=canvas.getContext?.("2d",{willReadFrequently:true});if(!ctx)return;
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);const data=ctx.getImageData(0,0,canvas.width,canvas.height);
+    if(!clearLightBackground(data.data,canvas.width,canvas.height))return;
+    ctx.putImageData(data,0,0);canvas.setAttribute("aria-hidden","true");frame.append(canvas);frame.setAttribute("data-cutout","true");
+  }catch{ /* restricted/unsupported canvas: retain original, never break controls */ }
+}
+export function makeImageFrame(elem,path,alt,keepBackground=false){
   const frame=elem("div",undefined,"image-bound");
   frame.setAttribute("data-generic","true");
   const placeholder=elem("div",undefined,"generic-top");
@@ -100,8 +143,9 @@ export function makeImageFrame(elem,path,alt){
     img.addEventListener("load",()=>{
       const ratio=img.naturalWidth/img.naturalHeight;
       if(Number.isFinite(ratio)&&ratio>0){
-        frame.setAttribute("style","--frame-width:"+Math.min(1000,430*ratio)+"px");
+        frame.setAttribute("style","--frame-ratio:"+ratio);
         frame.setAttribute("data-generic","false");
+        if(!keepBackground)renderCutout(elem,frame,img);
       }
     });
     img.addEventListener("error",()=>{frame.removeAttribute("style");frame.setAttribute("data-generic","true");});
@@ -179,7 +223,7 @@ export function createMarkerEditor({elem,icon,ultraVehicles,validateUltra,defaul
       this.car.replaceChildren(...groups.map(g=>{const o=elem("option",g.name);o.value=g.anchor??g.entities.soc;return o;}));this.car.value=this.vehicle??"";this.car.disabled=!groups.length;
       this.markers=group?markerLayout(studioSettings(this.config,group),defaults):[];
       this.marker=this.markers.some(m=>m.key===this.marker)?this.marker:this.markers[0]?.key;
-      this.frame=makeImageFrame(elem,group?.settings.interior_image,group?group.name+" top-view":"Generic vehicle top-view");
+      this.frame=makeImageFrame(elem,group?.settings.interior_image,group?group.name+" top-view":"Generic vehicle top-view",group?.settings.keep_topview_background===true);
       this.buttons=new Map();
       for(const m of this.markers){
         const b=elem("button",undefined,"handle");b.type="button";b.title=m.label;b.setAttribute("aria-label",m.label+" – select or drag to position");b.append(icon(m.icon));this.moveVisual(b,m);

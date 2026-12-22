@@ -472,7 +472,7 @@ test("Studio frame follows the real image aspect and handles unavailable images"
  const f=makeImageFrame(elem,"/local/wide.png","Wide car");
  assert.equal(f.attributes["data-generic"],"true");
  const img=f.children[1];img.naturalWidth=2400;img.naturalHeight=1200;img.listeners.load();
- assert.equal(f.attributes["data-generic"],"false");assert.equal(f.attributes.style,"--frame-width:860px");
+ assert.equal(f.attributes["data-generic"],"false");assert.equal(f.attributes.style,"--frame-ratio:2");
  assert.match(FRAME_CSS,/width:100%;height:auto/);assert.doesNotMatch(FRAME_CSS,/object-fit:contain/);
  assert.deepEqual(canvasPoint({left:50,top:25,width:300,height:150},125,100),{x:25,y:50});
  assert.deepEqual(canvasPoint({left:0,top:0,width:300,height:150},-10,250),{x:5,y:95});
@@ -762,4 +762,28 @@ test("Studio two-row navigation preserves section, Insights tab and car swipe ac
  card.setConfig({hide_analytics:true});assert.equal(card.sections.hidden,true);assert.equal(card.section,"auto");assert.equal(card.details,null);
  const standalone=new (registry.get("ev-studio-statistics"))();standalone.setConfig({vehicle:"sensor.a"});standalone.hass=h;
  assert.equal(standalone.sections,undefined);standalone.details.show("charges");assert.match(text(standalone.details.panel),/4,15/);
+});
+
+
+test("Studio light background removal is edge-connected and preserves interior highlights and alpha",async()=>{
+ const {clearLightBackground}=await import("../custom_components/ev_analytics/marker-editor.js");
+ const w=30,h=30,pixels=new Uint8ClampedArray(w*h*4);
+ const write=(x,y,n,a=255)=>pixels.set([n,n,n,a],(y*w+x)*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)write(x,y,x>=7&&x<=22&&y>=4&&y<=25?30:223);
+ write(15,15,245);assert.equal(clearLightBackground(pixels,w,h),true);
+ assert.equal(pixels[3],0);assert.equal(pixels[(15*w+15)*4+3],255);assert.equal(pixels[(10*w+10)*4+3],255);
+ const transparent=Uint8ClampedArray.from(pixels);assert.equal(clearLightBackground(transparent,w,h),false);
+ const dark=new Uint8ClampedArray(w*h*4);for(let i=0;i<dark.length;i+=4)dark.set([25,25,25,255],i);
+ assert.equal(clearLightBackground(dark,w,h),false);
+});
+
+test("Studio compact individual window markers preserve live status and confirmed native control",()=>{
+ const h={...hass,states:{"sensor.a":{state:"60",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",unit_of_measurement:"%"}},"binary_sensor.window":{state:"on",attributes:{device_class:"window"}}},callService:()=>{throw Error("No direct vehicle service");}};
+ const C=registry.get("ev-vehicle-studio"),card=new C();card.setConfig({hide_analytics:true,front_left:"binary_sensor.window",marker_front_left_x:18,marker_front_left_y:32});card.hass=h;
+ const m=card.markerNodes.find(m=>m.id==="front_left");
+ assert.equal(m.button.attributes["data-compact"],"true");assert.equal(m.value.hidden,true);
+ assert.match(m.button.attributes.class,/ on/);assert.match(m.button.attributes["aria-label"],/Front left window/);
+ assert.equal(m.x,18);assert.equal(m.y,32);
+ card.hass={...h,states:{...h.states,"binary_sensor.window":{state:"off",attributes:{device_class:"window"}}}};
+ assert.doesNotMatch(m.button.attributes.class,/ on/);assert.equal(m.value.hidden,true);
 });
