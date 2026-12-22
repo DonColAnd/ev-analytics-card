@@ -787,3 +787,30 @@ test("Studio compact individual window markers preserve live status and confirme
  card.hass={...h,states:{...h.states,"binary_sensor.window":{state:"off",attributes:{device_class:"window"}}}};
  assert.doesNotMatch(m.button.attributes.class,/ on/);assert.equal(m.value.hidden,true);
 });
+
+test("Studio overview shows one live or completed trip, not the period totals, and handles unknown costs",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"BYD",...attrs}});
+ const now=Math.floor(Date.now()/1000);
+ const trip={phase:"active",km:12,min:15,consumption:18.5,allocated_cost:null,cost_per_100km:null,currency:null};
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{"sensor.a":mk("soc",55,"%"),"sensor.log":mk("trip_history",2,"",{trips:[{end:now-1,km:100,kwh:19}],display_trip:trip})}};
+ const D=registry.get("ev-vehicle-studio"),S=registry.get("ev-studio-statistics"),card=new D();card.setConfig({});card.hass=h;
+ assert.match(text(card.idleInfo),/Aktuelle Fahrt/);assert.match(text(card.idleInfo),/12.*km/);
+ assert.match(text(card.idleInfo),/18,5/);assert.match(text(card.idleInfo),/Kosten nicht verfügbar/);assert.doesNotMatch(text(card.idleInfo),/100 km.*100 km.*100 km/);
+ const counts=card.details.card.children[0].children[1];card.showSection("insights");assert.equal(counts.hidden,true);
+ const stats=new S();stats.setConfig({});stats.hass=h;assert.equal(stats.details.card.children[0].children[1].hidden,false);
+ const updated=structuredClone(h.states);
+ updated["sensor.log"].attributes.display_trip={...trip,phase:"complete",km:15,allocated_cost:1.2,cost_per_100km:8,currency:"EUR"};
+ card.hass={...h,states:updated};card.showSection("auto");
+ assert.match(text(card.idleInfo),/Letzte Fahrt/);assert.match(text(card.idleInfo),/15.*km/);assert.match(text(card.idleInfo),/1,2 EUR/);
+});
+
+test("Studio hybrid independently fills SOC and tank bars and keeps zero distinct from unknown",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"Ford",...attrs}});
+ const h={...hass,language:"de",states:{"sensor.profile":mk("vehicle","phev","",{ev_analytics_vehicle_type:"phev"}),"sensor.soc":mk("soc",40,"%"),"sensor.er":mk("electric_range",21,"km"),"sensor.fr":mk("fuel_range",380,"km"),"sensor.tank":mk("fuel_level",70,"%")}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ assert.equal(card.socText.textContent,"40 %");assert.equal(card.electricRange.textContent,"21 km");assert.equal(card.fuelPct.textContent,"70 %");assert.equal(card.fuelRange.textContent,"380 km");
+ assert.match(card.bar.attributes.style,/--soc:40%/);assert.match(card.fuelBar.attributes.style,/--soc:70%/);
+ card.hass={...h,states:{...h.states,"sensor.tank":mk("fuel_level","unavailable","%"),"sensor.soc":mk("soc",0,"%")}};
+ assert.equal(card.socText.textContent,"0 %");assert.equal(card.fuelPct.textContent,"—");assert.equal(card.fuelBar.attributes["aria-valuenow"],undefined);
+ assert.equal(card.fuelRange.textContent,"380 km");assert.doesNotMatch(text(card.overview),/401 km/);
+});

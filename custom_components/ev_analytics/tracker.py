@@ -386,7 +386,7 @@ class Tracker:
             self.last_soc = soc
         if km is not None:
             self.last_km = km
-        return self.outputs(km,soc)
+        return {**self.outputs(km,soc), "display_trip":self.display_trip(now,km,soc,electric_only)}
 
     def set_charge_price(self, record_id, price, currency):
         """Edit an inferred/non-EVCC charge estimate, preserving original measurements."""
@@ -409,6 +409,37 @@ class Tracker:
                      "estimated_cost":round(record["estimated_grid_kwh"]*price,2)}
             ledger.correct_charge(self.ledger,updated)
             self.charge_history=[updated if r is record else r for r in self.charge_history]
+
+    def display_trip(self, now, km, soc, electric_only):
+        """One coherent current/last trip view; don't change the persistent history."""
+        if self.trip_start_at is not None:
+            phase = "finishing" if self.off_since is not None else "active"
+            distance = km-self.trip_start_km if valid(km) and valid(self.trip_start_km) and km>=self.trip_start_km else None
+            seconds = max(0,(self.off_since if self.off_since is not None else now)-self.trip_start_at)
+            endpoint = self.trip_stop_soc if self.off_since is not None else soc
+            energy = None
+            if (electric_only and not self.charged_in_trip and valid(distance) and distance>0 and
+                    valid(self.trip_start_soc,0,100) and valid(endpoint,0,100) and self.trip_start_soc>endpoint):
+                energy=(self.trip_start_soc-endpoint)*self.capacity_kwh/100
+            allocation=ledger.preview_trip(self.ledger,self.trip_start_at,self.trip_start_soc,endpoint,self.capacity_kwh,distance,energy) if electric_only else None
+        elif self.last_trip_km is not None:
+            phase="complete"
+            distance,seconds=self.last_trip_km,self.last_trip_seconds
+            energy=self.last_trip_kwh if electric_only else None
+            allocation=ledger.trip_results(self.ledger).get(self.last_trip_id) if electric_only and self.last_trip_id is not None else None
+        else:
+            return None
+        cost=allocation.get("cost") if allocation else None
+        coverage=allocation.get("coverage") if allocation else None
+        fully_priced=coverage is not None and coverage>=1-ledger.EPS and ledger.number(cost)
+        return {"phase":phase,"km":round(distance,3) if valid(distance) else None,
+                "min":round(seconds/60,1) if valid(seconds) else None,
+                "kwh":round(energy,3) if valid(energy) else None,
+                "consumption":round(100*energy/distance,2) if valid(energy) and valid(distance) and distance>0 else None,
+                "allocated_cost":round(cost,2) if fully_priced else None,
+                "cost_per_100km":round(100*cost/distance,2) if fully_priced and valid(distance) and distance>0 else None,
+                "currency":self.ledger.get("currency") if fully_priced else None}
+
 
     def outputs(self, km, soc):
         rate = self.full_range if self.full_range is not None else self.fallback_km

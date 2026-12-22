@@ -74,7 +74,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class EVSensor(SensorEntity):
     _attr_should_poll = False
     _attr_has_entity_name = True
-    _unrecorded_attributes = frozenset({"trips","charges"})
+    _unrecorded_attributes = frozenset({"trips","charges","display_trip"})
 
     def __init__(self, runtime, key, description):
         self.runtime, self.key = runtime, key
@@ -154,6 +154,7 @@ class EVSensor(SensorEntity):
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
         if self.key == "trip_history":
             attrs["trips"] = v.get("trips", [])
+            attrs["display_trip"] = v.get("display_trip")
         if self.key == "charge_history":
             attrs["charges"] = v.get("charges", [])
         if self.key.startswith("ledger_"):

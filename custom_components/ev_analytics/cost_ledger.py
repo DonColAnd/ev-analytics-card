@@ -155,6 +155,15 @@ def post_trip(ledger, record_id, start, start_soc, end_soc, capacity, km, energy
                          "after":battery_energy(end_soc,capacity),"km":km,"energy":energy})
 
 
+def preview_trip(ledger, start, start_soc, end_soc, capacity, km, energy):
+    """Preview allocation with the same rules as posting, without mutating the ledger."""
+    if not ledger or not number(start) or start < ledger["started"] or not number(km, EPS) or not number(energy, EPS):
+        return None
+    return apply_event(deepcopy(ledger["state"]), {"kind":"trip","id":None,
+        "before":battery_energy(start_soc,capacity), "after":battery_energy(end_soc,capacity),
+        "km":km,"energy":energy}, ledger["currency"])
+
+
 def update_trip_distance(ledger, record_id, km):
     if not ledger or not number(km,0):
         return

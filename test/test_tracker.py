@@ -67,6 +67,43 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(self.sample(311, 737, 75, True)["trip_distance"],21)
         self.assertEqual(self.t.known_trip_energy_kwh,3.74)
 
+    def test_live_trip_preview_matches_posted_allocation_without_double_booking(self):
+        self.sample(0,700,80,False,opening_rate=.4)
+        self.sample(1,700,80,True)
+        live=self.sample(61,720,76,True)["display_trip"]
+        self.assertEqual(live["phase"],"active")
+        self.assertEqual(live["km"],20)
+        self.assertEqual(live["consumption"],14.96)
+        self.assertEqual(live["cost_per_100km"],5.98)
+        self.assertEqual(self.t.ledger["events"],[])
+        self.assertEqual(self.t.ledger["state"]["total_km"],0)
+        frozen=self.sample(121,720,76,False)["display_trip"]
+        self.assertEqual(frozen["phase"],"finishing")
+        self.assertEqual(frozen["min"],2)
+        self.assertEqual(self.sample(300,720,76,False)["display_trip"]["min"],2)
+        complete=self.sample(421,720,76,False)["display_trip"]
+        self.assertEqual(complete["phase"],"complete")
+        self.assertEqual(complete["cost_per_100km"],live["cost_per_100km"])
+        self.assertEqual(len([e for e in self.t.ledger["events"] if e["kind"]=="trip"]),1)
+        self.assertEqual(self.t.ledger["state"]["total_km"],20)
+
+    def test_current_trip_unknown_price_soc_and_mixed_hybrid_stay_unknown(self):
+        self.sample(1,700,80,True)
+        display=self.sample(31,710,79,True)["display_trip"]
+        self.assertIsNone(display["allocated_cost"])
+        self.assertIsNone(display["cost_per_100km"])
+        self.assertIsNotNone(display["consumption"])
+        missing=self.sample(61,711,None,True)["display_trip"]
+        self.assertIsNone(missing["consumption"])
+        self.assertIsNone(missing["allocated_cost"])
+        self.t=Tracker()
+        self.sample(1,700,80,True,electric_only=False)
+        mixed=self.sample(31,710,70,True,electric_only=False)["display_trip"]
+        self.assertEqual(mixed["km"],10)
+        self.assertEqual(mixed["phase"],"active")
+        self.assertIsNone(mixed["consumption"])
+        self.assertIsNone(mixed["cost_per_100km"])
+
     def test_phone_optional_cannot_force_end_if_ignition_unknown(self):
         self.assertTrue(self.sample(0, ignition=False,phone=True)["trip_active"])
         self.assertTrue(self.sample(500, ignition=None)["trip_active"])

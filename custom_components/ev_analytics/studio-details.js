@@ -142,7 +142,7 @@ export function studioDetails(owner,d,onCharging=null){
   const s=data(),label=current.currency,hybrid=current.type!=="bev";
   const chargingOnly=scope==="charging";
   heading.textContent=chargingOnly?t("Charge log"):t("Analysis");
-  kpis.hidden=note.hidden=tabs.hidden=chargingOnly;
+  kpis.hidden=note.hidden=chargingOnly||scope==="insights";tabs.hidden=chargingOnly;
   periods.hidden=chargingOnly&&current.type==="hev";
   tabButtons[2].hidden=current.type==="hev"||scope==="insights";
   tabs.style.gridTemplateColumns=tabButtons[2].hidden?"repeat(2,minmax(0,1fr))":"";

@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.10";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.11";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -598,7 +598,7 @@ export function ultraVehicles(hass, config={}) {
     if (["soc","vehicle"].includes(attr.ev_analytics_key)) {
       if(attr.ev_analytics_vehicle_key)group.vehicleKey=attr.ev_analytics_vehicle_key;
       group.evcc = attr.ev_analytics_evcc ?? {};
-      group.vehicleType = ["phev","hev"].includes(attr.ev_analytics_vehicle_type)?attr.ev_analytics_vehicle_type:"bev";
+      group.vehicleType = ["bev","phev","hev"].includes(attr.ev_analytics_vehicle_type)?attr.ev_analytics_vehicle_type:group.vehicleType??"bev";
       group.name = attr.ev_analytics_name || attr.friendly_name?.replace(/ Battery level$/i,"") || id;
       group.sources = Object.fromEntries(Object.entries(attr.ev_analytics_sources ?? {}).filter(([k,v])=>ULTRA_KEYS.includes(k)&&typeof v==="string"&&(k==="location"?locationPattern:ultraPattern).test(v)));
       for(const field of ["image","interior_image"]){const path=imagePath(attr.ev_analytics_images?.[field]);if(path)group.sources[field]=path;}
