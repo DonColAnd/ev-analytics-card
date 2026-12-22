@@ -18,7 +18,7 @@ from .const import (
     EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
 from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
-from .tracker import Tracker, valid
+from .tracker import Tracker, valid, reported_fuel_percent
 from . import cost_ledger
 from .range_learning import RangeLearner, outside_celsius
 from .polling import PollingController
@@ -86,7 +86,7 @@ class Runtime:
             factor = {"km": 1.0, "mi": 1.609344, "m": .001}.get(unit)
             return round(value * factor, 2) if factor is not None and valid(value) else None
         if key == "fuel_level":
-            return value if unit in ("%", None) and valid(value,0,100) else None
+            return reported_fuel_percent(value, unit)
         # Do not silently use volume, fuel flow, or economy in mpg as L/100 km.
         return value if unit in ("L/100 km", "l/100 km", "L/100km", "l/100km") and valid(value) else None
 

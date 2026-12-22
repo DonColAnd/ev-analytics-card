@@ -23,6 +23,13 @@ class TrackerTests(unittest.TestCase):
     def sample(self, now, km=700, soc=80, ignition=False, **extra):
         return self.t.observe(now=now, km=km, soc=soc, ignition=ignition, **extra)
 
+    def test_reported_fuel_level_preserves_over_nominal_values(self):
+        self.assertEqual(tracker.reported_fuel_percent(104,"%"),104)
+        self.assertEqual(tracker.reported_fuel_percent(0,"%"),0)
+        self.assertIsNone(tracker.reported_fuel_percent(-1,"%"))
+        self.assertIsNone(tracker.reported_fuel_percent(float("nan"),"%"))
+        self.assertIsNone(tracker.reported_fuel_percent(104,"L"))
+
     def test_by_default_range_uses_304_at_100_percent(self):
         self.assertEqual(self.sample(0, soc=100)["range"], 304)
         self.assertIsNone(self.t.full_range)

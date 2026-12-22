@@ -482,9 +482,9 @@ export function createStudioCard(d,mode="dashboard"){
     if(this.electricRange){
       text(this.electricRange,format(h,numeric(state(h,ids.electric_range),{"km":1}),"km",0));
       text(this.fuelRange,format(h,numeric(state(h,ids.fuel_range),{"km":1}),"km",0));
-      const fuel=percent(state(h,ids.fuel_level));text(this.fuelPct,format(h,fuel,"%",0));this.fuelBar.setAttribute("style","--soc:"+(fuel??0)+"%");
+      const fuel=numeric(state(h,ids.fuel_level),{"%":1,"":1});const fill=Math.min(100,fuel??0);text(this.fuelPct,format(h,fuel,"%",0));this.fuelBar.setAttribute("style","--soc:"+fill+"%");this.fuelBar.title=fuel===null?this.t("Unavailable"):this.t("Fuel level")+": "+format(h,fuel,"%",1);
       if(fuel===null){this.fuelBar.removeAttribute("aria-valuenow");this.fuelBar.setAttribute("aria-valuetext",this.t("Unavailable"));}
-      else {flag(this.fuelBar,"aria-valuenow",fuel);this.fuelBar.removeAttribute("aria-valuetext");}
+      else {flag(this.fuelBar,"aria-valuenow",fill);this.fuelBar.setAttribute("aria-valuetext",format(h,fuel,"%",1));}
     }
     this.bar.setAttribute("style","--soc:"+(soc??0)+"%;--limit:"+(charge.fields.target??0)+"%");
     if(soc===null){this.bar.removeAttribute("aria-valuenow");this.bar.setAttribute("aria-valuetext",this.t("Unavailable"));}else{flag(this.bar,"aria-valuenow",soc);this.bar.removeAttribute("aria-valuetext");}

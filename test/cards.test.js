@@ -810,6 +810,8 @@ test("Studio hybrid independently fills SOC and tank bars and keeps zero distinc
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
  assert.equal(card.socText.textContent,"40 %");assert.equal(card.electricRange.textContent,"21 km");assert.equal(card.fuelPct.textContent,"70 %");assert.equal(card.fuelRange.textContent,"380 km");
  assert.match(card.bar.attributes.style,/--soc:40%/);assert.match(card.fuelBar.attributes.style,/--soc:70%/);
+ card.hass={...h,states:{...h.states,"sensor.tank":mk("fuel_level",104,"%")}};
+ assert.equal(card.fuelPct.textContent,"104 %");assert.match(card.fuelBar.attributes.style,/--soc:100%/);assert.equal(card.fuelBar.attributes["aria-valuenow"],"100");assert.equal(card.fuelBar.attributes["aria-valuetext"],"104 %");
  card.hass={...h,states:{...h.states,"sensor.tank":mk("fuel_level","unavailable","%"),"sensor.soc":mk("soc",0,"%")}};
  assert.equal(card.socText.textContent,"0 %");assert.equal(card.fuelPct.textContent,"—");assert.equal(card.fuelBar.attributes["aria-valuenow"],undefined);
  assert.equal(card.fuelRange.textContent,"380 km");assert.doesNotMatch(text(card.overview),/401 km/);

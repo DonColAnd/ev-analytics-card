@@ -20,6 +20,13 @@ def valid(value, low=0.0, high=None):
         and isfinite(value) and value >= low and (high is None or value <= high)
     )
 
+def reported_fuel_percent(value, unit):
+    """The vehicle's tank sender can report values over nominal 100% after filling.
+    Preserve the reading; only the visual gauge, not the sensor, is capped.
+    """
+    return value if unit in ("%", None) and valid(value) else None
+
+
 
 @dataclass
 class Tracker:
