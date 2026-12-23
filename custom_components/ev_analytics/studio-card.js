@@ -1,4 +1,4 @@
-import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.14";
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.15";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=7";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -111,7 +111,8 @@ export function overviewTrip(hass,ids,hybrid,readTripHistory){
    currency:typeof t.currency==="string"?t.currency:null,
    estimatedCost:hybrid?null:N(t.estimated_trip_cost),estimatedRate:hybrid?null:N(t.estimated_trip_cost_per_100km),
    estimatedCurrency:typeof t.estimated_trip_currency==="string"?t.estimated_trip_currency:null,
-   estimatedBasis:t.estimated_trip_cost_basis,estimatedCoverage:N(t.estimated_trip_price_coverage)};
+   estimatedBasis:t.estimated_trip_cost_basis,estimatedCoverage:N(t.estimated_trip_price_coverage),
+   referenceConsumption:hybrid?null:clean(t.reference_consumption),referenceKm:clean(t.reference_km),referenceTrips:clean(t.reference_trips)};
  // Compatibility with a briefly cached older backend: use one complete row only.
  if(available(history)&&Object.hasOwn(history.attributes??{},"display_trip"))return null;
  const last=available(history)?readTripHistory(hass,ids.trip_history)[0]:null;
@@ -122,7 +123,8 @@ export function overviewTrip(hass,ids,hybrid,readTripHistory){
    cost:!hybrid&&priced?last.allocatedCost:null,rate:!hybrid&&priced&&last.km>0?100*last.allocatedCost/last.km:null,
    currency:!hybrid&&priced?last.allocatedCurrency:null,
    estimatedCost:hybrid?null:N(last.estimatedCost),estimatedRate:hybrid?null:N(last.estimatedRate),
-   estimatedCurrency:last.estimatedCurrency,estimatedBasis:last.estimatedBasis,estimatedCoverage:last.estimatedCoverage};
+   estimatedCurrency:last.estimatedCurrency,estimatedBasis:last.estimatedBasis,estimatedCoverage:last.estimatedCoverage,
+   referenceConsumption:hybrid?null:clean(last.referenceConsumption),referenceKm:clean(last.referenceKm),referenceTrips:clean(last.referenceTrips)};
 }
 
 const DE={
@@ -140,7 +142,7 @@ const DE={
  "Estimated cost":"Geschätzte Kosten","Cost used for allocation":"Für Zuordnung verwendete Kosten","EVCC reported cost":"EVCC gemeldete Kosten","Observed grid energy":"Beobachtete Ladeenergie",
  "Battery gain":"Akku-Energiezuwachs","Estimated grid energy":"Geschätzte Ladeenergie","Confirm control":"Steuerung bestätigen",
  "Open control":"Steuerung öffnen","Cancel":"Abbrechen","Unavailable":"Nicht verfügbar","Set up EV Analytics for at least one vehicle.":"Richte EV Analytics für mindestens ein Fahrzeug ein.",
- "Estimated driving cost":"Geschätzte Fahrtkosten","Estimated total":"Gesamt geschätzt","Manual trip price":"Eingetragener Fahrtpreis","Replacement tariff":"Hinterlegter Tarif","Partial battery mix":"Teilweise bekannter Akkumix","Low SOC resolution":"Grobe SOC-Schätzung","Provisional estimate from two learning samples and the previous baseline":"Vorläufig: zwei Lernstichproben und bisheriger Ausgangswert",
+ "Estimated driving cost":"Geschätzte Fahrtkosten","Estimated total":"Gesamt geschätzt","Manual trip price":"Eingetragener Fahrtpreis","Replacement tariff":"Hinterlegter Tarif","Partial battery mix":"Teilweise bekannter Akkumix","Low SOC resolution":"Grobe SOC-Schätzung","Previous driving average":"Ø vorherige Fahrten","Provisional estimate from two learning samples and the previous baseline":"Vorläufig: zwei Lernstichproben und bisheriger Ausgangswert",
  "Your driving history at similar temperatures":"Deine Fahrthistorie bei ähnlichen Temperaturen","Your driving history":"Deine Fahrthistorie","Consumption since the last recognised charge":"Verbrauch seit der letzten erkannten Ladung","Configured starting value (not learned yet)":"Konfigurierter Startwert (noch nicht gelernt)",
  "The selected control opens in Home Assistant. No command is sent by this card.":"Die verknüpfte HA-Steuerung wird geöffnet. Die Karte sendet keinen Fahrzeugbefehl.",
  "No controls configured.":"Keine Bedienelemente konfiguriert.","No location entity configured.":"Keine GPS-Entität konfiguriert.",
@@ -510,7 +512,9 @@ export function createStudioCard(d,mode="dashboard"){
     kpis.append(kpi("Distance",trip?.km??null,"km",!hybrid&&trip?.min!=null?format(h,trip.min,"min",0):"",1));
     if(hybrid)kpis.append(kpi("Duration",trip?.min??null,"min","",0));
     else{
-      kpis.append(kpi("Avg. use",trip?.consumption??null,"kWh/100 km",trip?.lowResolution?this.t("Low SOC resolution"):"",1));
+      const use=kpi("Avg. use",trip?.consumption??null,"kWh/100 km",trip?.lowResolution?this.t("Low SOC resolution"):"",1);
+      if(trip?.referenceConsumption!=null&&trip?.referenceKm>0)use.append(mk("small",undefined,this.t("Previous driving average")+" ("+format(h,trip.referenceKm,"km",0)+"): "+format(h,trip.referenceConsumption,"kWh/100 km",1)));
+      kpis.append(use);
       const actual=trip?.rate!=null,rough=!actual&&trip?.estimatedRate!=null&&trip?.estimatedCurrency;
       const unit=actual?trip.currency:rough?trip.estimatedCurrency:h?.config?.currency??"";
       const foot=actual?this.t("Total cost")+": "+format(h,trip.cost,unit,2):rough?

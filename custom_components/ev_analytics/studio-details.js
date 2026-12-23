@@ -66,7 +66,7 @@ const DE={
  "Cold / warm comparison":"Kalt-/Warmvergleich","Cold":"Kalt","Warm":"Warm","Comparable trip distances only. Cold: up to 5 °C. Warm: 15 °C and above.":"Nur ähnliche Fahrtstrecken. Kalt: bis 5 °C. Warm: ab 15 °C.",
  "This period needs at least three cold and three warm trips of a similar distance.":"Für den Vergleich braucht es im Zeitraum mindestens drei kalte und drei warme Fahrten ähnlicher Länge.",
  "Range forecast":"Reichweitenprognose","Range at 100%":"Reichweite bei 100 %","Predicted use":"Verbrauchsprognose","Why this range?":"Warum diese Reichweite?",
- "Consumption is uncertain because the battery changed by only one or two percentage points.":"Verbrauch ist ungenau: Der Akkustand änderte sich nur um ein bis zwei Prozentpunkte.","Provisional range":"Vorläufige Reichweite",
+ "Previous driving average":"Ø vorherige Fahrten","Reference is based on earlier completed trips, not a measurement of this trip.":"Vergleichswert aus früheren abgeschlossenen Fahrten, keine Messung dieser Fahrt.","Consumption is uncertain because the battery changed by only one or two percentage points.":"Verbrauch ist ungenau: Der Akkustand änderte sich nur um ein bis zwei Prozentpunkte.","Provisional range":"Vorläufige Reichweite",
  "Learning samples":"Lernfahrten","Similar-temperature samples":"Fahrten bei ähnlicher Temperatur","Charge reference":"Ladereferenz",
  "EVCC session":"EVCC-Ladevorgang","Other charging":"Ladung ohne EVCC","In progress":"Läuft noch","Battery gain (estimated)":"Akku-Zuwachs (geschätzt)",
  "Verified EVCC session energy":"Bestätigte EVCC-Ladeenergie","Observed grid energy":"Gemessene Ladeenergie","Estimated grid energy":"Geschätzte Ladeenergie","Estimated losses":"Geschätzte Ladeverluste",
@@ -245,8 +245,10 @@ export function studioDetails(owner,d,onCharging=null){
    const metrics=[["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)],["Battery energy",format(r.kwh,"kWh",2)],["Allocated cost per 100 km",full?money(100*r.allocatedCost/r.km,current.currency):"—"]];
    if(current.type==="bev"&&start!==null&&start>=0&&start<=100&&end!==null&&end>=0&&end<=100)metrics.push(["Battery level",percent(start)+" → "+percent(end)]);
    if(rough!==null)metrics.push(["Estimated cost per 100 km","≈ "+money(r.estimatedRate,current.currency)]);
+   if(r.referenceConsumption!==null&&positive(r.referenceKm))metrics.push(["Previous driving average",format(r.referenceConsumption,"kWh/100 km",1)+" · "+format(r.referenceKm,"km",0)]);
    b.append(grid(metrics));
    if(rough!==null)b.append(hint(t(r.estimatedBasis==="manual_tariff"?"Manual trip price":r.estimatedBasis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(r.estimatedBasis==="partial_mix"&&r.estimatedCoverage!==null?" ("+percent(r.estimatedCoverage)+")":"")));
+   if(r.referenceConsumption!==null&&positive(r.referenceKm))b.append(hint("Reference is based on earlier completed trips, not a measurement of this trip."));
    if(start!==null&&end!==null&&Number.isInteger(start)&&Number.isInteger(end)&&start-end>=0&&start-end<=2)b.append(hint("Consumption is uncertain because the battery changed by only one or two percentage points."));
    b.append(hint(full?"Cost from the energy mix at the time of the trip.":"A reliable cost is missing for at least part of this trip."));
    const editor=current.type==="bev"&&r.kwh!==null?priceEditor(owner,owner._hass,current.id,"trip",r.recordId,r.price,r.currency,t):null;

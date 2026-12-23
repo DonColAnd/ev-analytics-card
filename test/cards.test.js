@@ -819,6 +819,20 @@ test("Studio shows manual and partial mix estimates distinctly, preserving actua
  assert.equal(s.avgCost,10);assert.equal(s.approximateAvg,9);assert.equal(s.coveredKm,10);assert.equal(s.approximateKm,20);
 });
 
+test("Studio displays previous consumption separately from the short-trip observation and cost",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"EV",...attrs}});
+ const now=Math.floor(Date.now()/1000);
+ const ref={reference_consumption:17.5,reference_km:51,reference_trips:6};
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{
+ "sensor.a":mk("soc",99,"%"),"sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,...ref}],display_trip:{phase:"complete",km:9,min:25,consumption:8.31,low_soc_resolution:true,...ref}})}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ assert.match(text(card.idleInfo),/8,3/);assert.match(text(card.idleInfo),/Ø vorherige Fahrten.*51 km.*17,5 kWh/);
+ assert.match(text(card.idleInfo),/Kosten nicht verfügbar/);
+ card.showSection("insights");card.details.show("trips",true);
+ assert.match(text(card.details.panel),/17,5 kWh\/100 km/);
+ assert.match(text(card.details.panel),/keine Messung dieser Fahrt/);
+});
+
 test("Studio marks small SOC changes and provisional range without inventing measured consumption",()=>{
  const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"BYD",...attrs}});
  const now=Math.floor(Date.now()/1000);

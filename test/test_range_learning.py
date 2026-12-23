@@ -50,6 +50,25 @@ class TestLearning(unittest.TestCase):
         self.accept(m,25,6,6)
         self.assertEqual(m.estimate(6,304)[1],"learned_temperature")
 
+    def test_prior_consumption_reference_uses_earlier_whole_trips_not_current_or_future(self):
+        now=1800000000
+        trips=[{"record_id":i,"end":now-1000+i*10,"km":10,"kwh":2} for i in range(1,6)]
+        current={"record_id":6,"end":now,"km":9,"kwh":.748}
+        future={"record_id":7,"end":now+10,"km":50,"kwh":30}
+        reference=model.prior_consumption_reference([*trips,current,future],now,74.8,6)
+        self.assertEqual(reference,{"reference_consumption":20,"reference_km":50,"reference_trips":5})
+        self.assertEqual(model.prior_consumption_reference(trips[:2],now,74.8),{})
+        self.assertEqual(model.prior_consumption_reference([{**r,"end":r["end"]-31*86400} for r in trips],now,74.8),{})
+        self.assertEqual(model.prior_consumption_reference([*trips,{"end":now-1,"km":10,"kwh":None}],now,74.8),{})
+        self.assertEqual(model.prior_consumption_reference([{**r,"kwh":.2} for r in trips],now,74.8),{})
+
+    def test_prior_consumption_reference_weights_distance_not_mean_of_trip_rates(self):
+        now=1800000000
+        trips=[{"end":now-3,"km":10,"kwh":3},{"end":now-2,"km":20,"kwh":3},{"end":now-1,"km":20,"kwh":4}]
+        result=model.prior_consumption_reference(trips,now,74.8)
+        self.assertEqual(result["reference_consumption"],20)
+        self.assertEqual(result["reference_km"],50)
+
     def test_implausible_samples_are_excluded(self):
         m=model.RangeLearner()
         self.accept(m,110,5,0)

@@ -29,6 +29,43 @@ def outside_celsius(value, unit):
     return n if -60 <= n <= 65 else None
 
 
+def prior_consumption_reference(trips, cutoff, capacity, excluded_id=None):
+    """Distance-weighted orientation only, from whole earlier recorded trips.
+    Target 50 km, require at least three trips, 30 km and 5 SOC points of
+    estimated battery energy. Never substitute this for the actual trip.
+    Stop at a missing/invalid observation rather than silently skipping gaps.
+    """
+    def num(value, low=0):
+        return isinstance(value,(int,float)) and not isinstance(value,bool) and isfinite(value) and value>=low
+    if not num(cutoff,1) or not num(capacity,1):
+        return {}
+    prior=sorted((r for r in trips if isinstance(r,dict) and num(r.get("end"),1)
+                  and cutoff-30*86400<=r["end"]<cutoff
+                  and (excluded_id is None or r.get("record_id")!=excluded_id)),
+                 key=lambda r:r["end"],reverse=True)
+    km=energy=0.0
+    count=0
+    for r in prior:
+        d,e=r.get("km"),r.get("kwh")
+        if not num(d,.1) or not num(e,.001) or d>500 or e>capacity:
+            break
+        # Reject obvious invalid samples, but allow coarse individual values.
+        if 100*e/d>150:
+            break
+        km+=d
+        energy+=e
+        count+=1
+        if km>=50 and count>=3 and energy>=capacity*.05:
+            break
+    if count<3 or km<30 or energy<capacity*.05:
+        return {}
+    rate=100*energy/km
+    if not 3<=rate<=100:
+        return {}
+    return {"reference_consumption":round(rate,2),"reference_km":round(km,1),"reference_trips":count}
+
+
+
 @dataclass
 class RangeLearner:
     samples: list = field(default_factory=list)
