@@ -88,7 +88,7 @@ set_opening_price:
 
 merge_evcc_charge:
   name: Merge split EVCC charging session
-  description: Combine the two newest consecutive records of the same confirmed physical EVCC charging session. The latest whole-session EVCC price is kept once; measured intervals and SOC endpoints are preserved. Other sessions are not changed.
+  description: Combine the two newest consecutive records of the same confirmed physical EVCC charging session. The latest whole-session EVCC price is kept once; measured intervals and SOC endpoints are preserved. Later retained trip cost allocations are replayed; trip energy and distance, and other charging sessions, are unchanged.
   fields:
     entry_id:
       name: Vehicle
@@ -119,3 +119,14 @@ merge_evcc_charge:
       required: true
       selector:
         boolean:
+    verified_grid_kwh:
+      name: Verified full-session EVCC grid energy
+      description: Optional. Enter only the confirmed energy shown in the completed EVCC session report, not a partial meter interval or estimate.
+      required: false
+      selector:
+        number:
+          min: 0.1
+          max: 400
+          step: 0.001
+          unit_of_measurement: kWh
+          mode: box

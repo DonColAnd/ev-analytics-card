@@ -183,8 +183,8 @@ class Runtime:
         )
         self.learner.observe(before, self.tracker, now, km, soc, temperature,
                              charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
-        estimate, basis, matching = self.learner.estimate(temperature) if self.learn else (None, None, 0)
         reference = self.tracker.full_range
+        estimate, basis, matching = self.learner.estimate(temperature, reference or self.tracker.fallback_km) if self.learn else (None, None, 0)
         full_range = estimate or reference or self.tracker.fallback_km
         if values["range"] is not None and estimate is not None:
             values["range"] = round(estimate * soc / 100)
@@ -231,7 +231,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/studio-details.js", str(Path(__file__).parent / "studio-details.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.12")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.13")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -301,7 +301,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         if not call.data["confirmed_same_session"] or not all(valid(x,1) and int(x)==x for x in (older,newer)):
             raise HomeAssistantError("Confirm that both exact records are one physical charging session.")
         try:
-            runtime.tracker.merge_recent_evcc_charge(int(older),int(newer))
+            runtime.tracker.merge_recent_evcc_charge(int(older),int(newer),call.data.get("verified_grid_kwh"))
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
         await runtime.store.async_save(runtime.snapshot())
@@ -313,6 +313,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         vol.Required("older_record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
         vol.Required("newer_record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
         vol.Required("confirmed_same_session"):bool,
+        vol.Optional("verified_grid_kwh"):vol.All(vol.Coerce(float),vol.Range(min=0.1,max=400)),
     }))
 
     async def set_opening_price(call):

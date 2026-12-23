@@ -172,7 +172,7 @@ class Tracker:
             active["pv_capture_after"]=now
         return meter_changed or cost_changed or rate_changed or pv_changed
 
-    def merge_recent_evcc_charge(self, older_id, newer_id):
+    def merge_recent_evcc_charge(self, older_id, newer_id, verified_grid_kwh=None):
         """Explicit correction of the two newest fragments of ONE physical session.
         Keep SOC endpoints, valid meter intervals and the newest whole-session
         EVCC bill. Never sum overlapping SOC gains or cumulative EVCC prices.
@@ -202,17 +202,29 @@ class Tracker:
         capacity,efficiency=older.get("capacity_kwh"),older.get("efficiency")
         if not valid(capacity,1,200) or not valid(efficiency,.5,1) or newer.get("capacity_kwh")!=capacity or newer.get("efficiency")!=efficiency or older.get("currency")!=newer.get("currency"):
             raise ValueError("Battery capacity, charging efficiency and currency must match.")
-        # Refuse to rewrite history after a trip/another session or compaction.
+        # The charge pair must be adjacent in the retained ledger. Closed
+        # records can have later trips: keep and replay these exact events.
+        # A trip between the fragments, a later charge, or compaction remains
+        # a hard refusal. No price or energy of a trip is edited.
         new_ledger=deepcopy(self.ledger)
         removed=[]
+        suffix=[]
         if new_ledger:
             expected=[older_id] if live else [older_id,newer_id]
             events=new_ledger["events"]
-            tail=events[-len(expected):]
-            if [(e.get("kind"),e.get("id")) for e in tail]!=[("charge",i) for i in expected]:
+            matches=[i for i in range(len(events)-len(expected)+1)
+                     if [(e.get("kind"),e.get("id")) for e in events[i:i+len(expected)]]==[("charge",rid) for rid in expected]]
+            if len(matches)!=1:
                 raise ValueError("The battery cost ledger has intervening or unavailable entries. Automatic repair is unsafe.")
-            removed=deepcopy(tail)
-            del events[-len(expected):]
+            index=matches[0]
+            cut=index+len(expected)
+            suffix=deepcopy(events[cut:])
+            if (live and suffix) or any(e.get("kind")!="trip" or not valid(e.get("start")) or e["start"]<newer["end"] for e in suffix):
+                raise ValueError("Later ledger events do not form an unambiguous sequence of trips.")
+            if any(a["start"]>b["start"] for a,b in zip(suffix,suffix[1:])):
+                raise ValueError("Later ledger events are out of chronological order.")
+            removed=deepcopy(events[index:cut])
+            del events[index:]
             ledger.replay(new_ledger)
         # Sum only disjoint measured meter windows. The SOC range is the union,
         # not the sum, because old reconfiguration reused the original SOC baseline.
@@ -223,6 +235,9 @@ class Tracker:
         tariff_cost=sum(r["tariff_cost"] for r in (older,newer)) if tariff_known else None
         stored=(d-a)*capacity/100
         grid=stored/efficiency
+        if verified_grid_kwh is not None:
+            if live or not valid(verified_grid_kwh,0.5*stored,2*stored) or verified_grid_kwh+0.1<meter_delta:
+                raise ValueError("A verified full-session grid reading must be for the closed charge and consistent with its energy.")
         merged=deepcopy(newer)
         lineage=list(dict.fromkeys([*older.get("merged_record_ids",[]),older_id,*newer.get("merged_record_ids",[]),newer_id]))
         merged.update(record_id=older_id,start=older["start"],start_exact=older.get("start_exact",older["start"]),
@@ -232,6 +247,8 @@ class Tracker:
                       observed_cost=None,estimated_cost=round(tariff_cost,2) if tariff_known else None,
                       tariff_method="observed" if tariff_known else "unpriced",tariff_cost=tariff_cost,
                       meter_partial=True,merged_record_ids=lineage)
+        if verified_grid_kwh is not None:
+            merged["verified_evcc_grid_kwh"]=round(verified_grid_kwh,3)
         resulting_session=None
         if live:
             resulting_session=deepcopy(active)
@@ -245,6 +262,9 @@ class Tracker:
         else:
             if new_ledger and not ledger.post_charge(new_ledger,merged,capacity):
                 raise ValueError("Could not replace the two ledger events safely.")
+            if new_ledger and suffix:
+                new_ledger["events"].extend(suffix)
+                ledger.replay(new_ledger)
             new_history=self.charge_history[:-2]+[merged]
         audit={"older":deepcopy(older),"newer":deepcopy(newer),"ledger_events":removed}
         if live:
@@ -546,6 +566,7 @@ class Tracker:
 
     def display_trip(self, now, km, soc, electric_only):
         """One coherent current/last trip view; don't change the persistent history."""
+        drop = None
         if self.trip_start_at is not None:
             phase = "finishing" if self.off_since is not None else "active"
             distance = km-self.trip_start_km if valid(km) and valid(self.trip_start_km) and km>=self.trip_start_km else None
@@ -554,12 +575,14 @@ class Tracker:
             energy = None
             if (electric_only and not self.charged_in_trip and valid(distance) and distance>0 and
                     valid(self.trip_start_soc,0,100) and valid(endpoint,0,100) and self.trip_start_soc>endpoint):
-                energy=(self.trip_start_soc-endpoint)*self.capacity_kwh/100
+                drop=self.trip_start_soc-endpoint
+                energy=drop*self.capacity_kwh/100
             allocation=ledger.preview_trip(self.ledger,self.trip_start_at,self.trip_start_soc,endpoint,self.capacity_kwh,distance,energy) if electric_only else None
         elif self.last_trip_km is not None:
             phase="complete"
             distance,seconds=self.last_trip_km,self.last_trip_seconds
             energy=self.last_trip_kwh if electric_only else None
+            drop=self.last_trip_soc_drop if electric_only else None
             allocation=ledger.trip_results(self.ledger).get(self.last_trip_id) if electric_only and self.last_trip_id is not None else None
         else:
             return None
@@ -572,7 +595,8 @@ class Tracker:
                 "consumption":round(100*energy/distance,2) if valid(energy) and valid(distance) and distance>0 else None,
                 "allocated_cost":round(cost,2) if fully_priced else None,
                 "cost_per_100km":round(100*cost/distance,2) if fully_priced and valid(distance) and distance>0 else None,
-                "currency":self.ledger.get("currency") if fully_priced else None}
+                "currency":self.ledger.get("currency") if fully_priced else None,
+                "low_soc_resolution":valid(drop,0,2) and float(drop).is_integer()}
 
 
     def outputs(self, km, soc):

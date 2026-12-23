@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.12";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.13";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -119,6 +119,7 @@ export function statisticsConfig(config) {
 const RANGE_BASIS = {
   learned_temperature: "Your driving history at similar temperatures",
   learned: "Your driving history",
+  learning_provisional: "Provisional estimate from two learning samples and the previous baseline",
   since_charge: "Consumption since the last recognised charge",
   starting_value: "Configured starting value (not learned yet)",
 };

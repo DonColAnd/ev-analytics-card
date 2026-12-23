@@ -347,7 +347,50 @@ class TrackerTests(unittest.TestCase):
         self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer)
         self.assertEqual(asdict(self.t),prior)
         self.t.charge_history[-1]["km"]=700
-        tracker.ledger.post_trip(self.t.ledger,123,203,86,85,74.8,5,.748)
+        tracker.ledger.post_trip(self.t.ledger,123,200.5,85,84,74.8,5,.748)
+        # Intervening trip, even if the data was appended late.
+        events=self.t.ledger["events"]
+        events.insert(1,events.pop())
+        tracker.ledger.replay(self.t.ledger)
+        prior=asdict(self.t)
+        self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer)
+        self.assertEqual(asdict(self.t),prior)
+
+    def test_merge_after_morning_trip_replays_exact_trip_without_double_billing(self):
+        older,newer=self.split_evcc_fixture(live=True)
+        matched=dict(wall_charging=True,wall_connected=True,wall_for_vehicle=True)
+        self.sample(300,700,100,**matched,grid_total=2013.6,session_cost=14.4216,cost_at=300)
+        self.sample(301,700,100,wall_connected=False,wall_for_vehicle=True)
+        self.sample(400,700,100,True)
+        self.sample(500,709,99,False)
+        out=self.sample(801,709,99,False)
+        self.assertEqual(out["trip_consumption"],8.31)
+        self.assertTrue(out["display_trip"]["low_soc_resolution"])
+        old_trip={k:v for k,v in self.t.ledger["events"][-1].items() if k!="result"}
+        self.assertEqual(old_trip["kind"],"trip")
+        r=self.t.merge_recent_evcc_charge(older,newer,verified_grid_kwh=40.1)
+        self.assertEqual(len(self.t.charge_history),1)
+        self.assertEqual(r["verified_evcc_grid_kwh"],40.1)
+        self.assertEqual((r["start_soc"],r["end_soc"]),(55,100))
+        self.assertAlmostEqual(r["stored_kwh"],33.66)
+        self.assertAlmostEqual(r["evcc_reported_cost"],14.4216)
+        self.assertAlmostEqual(r["observed_grid_kwh"],13.6)
+        self.assertEqual(len(self.t.ledger["events"]),2)
+        self.assertEqual({k:v for k,v in self.t.ledger["events"][-1].items() if k!="result"},old_trip)
+        self.assertAlmostEqual(self.t.ledger["events"][0]["energy"],33.66)
+        self.assertAlmostEqual(self.t.ledger["events"][0]["cost"],14.4216)
+        self.assertAlmostEqual(self.t.ledger["state"]["energy"],74.8*.99)
+        self.assertAlmostEqual(self.t.ledger["state"]["known"],33.66*.99)
+
+    def test_verified_grid_value_is_not_guessed_or_accepted_for_active_session(self):
+        older,newer=self.split_evcc_fixture(live=True)
+        previous=asdict(self.t)
+        self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer,26)
+        self.assertEqual(asdict(self.t),previous)
+
+    def test_merge_refuses_trip_started_before_end_even_when_appended_after(self):
+        older,newer=self.split_evcc_fixture(live=False)
+        tracker.ledger.post_trip(self.t.ledger,123,201,86,85,74.8,5,.748)
         prior=asdict(self.t)
         self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer)
         self.assertEqual(asdict(self.t),prior)

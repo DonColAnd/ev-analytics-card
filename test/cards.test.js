@@ -804,6 +804,20 @@ test("Studio overview shows one live or completed trip, not the period totals, a
  assert.match(text(card.idleInfo),/Letzte Fahrt/);assert.match(text(card.idleInfo),/15.*km/);assert.match(text(card.idleInfo),/1,2 EUR/);
 });
 
+test("Studio marks small SOC changes and provisional range without inventing measured consumption",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"BYD",...attrs}});
+ const now=Math.floor(Date.now()/1000);
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{
+ "sensor.a":mk("soc",99,"%"),"sensor.r":mk("range",370,"km",{range_basis:"learning_provisional",full_range:374}),
+ "sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,start_soc:100,end_soc:99}],display_trip:{phase:"complete",km:9,min:25,consumption:8.31,low_soc_resolution:true}})}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ assert.match(text(card.idleInfo),/8,3/);assert.match(text(card.idleInfo),/Grobe SOC-Schätzung/);
+ card.showSection("insights");
+ assert.match(text(card.details.panel),/Vorläufige Reichweite/);
+ card.details.show("trips",true);
+ const row=card.details.panel.children[1];assert.match(text(row),/Verbrauch ist ungenau/);
+});
+
 test("Studio hybrid independently fills SOC and tank bars and keeps zero distinct from unknown",()=>{
  const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"Ford",...attrs}});
  const h={...hass,language:"de",states:{"sensor.profile":mk("vehicle","phev","",{ev_analytics_vehicle_type:"phev"}),"sensor.soc":mk("soc",40,"%"),"sensor.er":mk("electric_range",21,"km"),"sensor.fr":mk("fuel_range",380,"km"),"sensor.tank":mk("fuel_level",70,"%")}};

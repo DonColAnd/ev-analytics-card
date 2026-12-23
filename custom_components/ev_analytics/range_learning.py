@@ -181,13 +181,19 @@ class RangeLearner:
         self.trips=[updated if t is trip else t for t in self.trips]
         return updated
 
-    def estimate(self, temperature):
+    def estimate(self, temperature, baseline=None):
         """Return full-range km, method, and count of comparable temperature samples."""
-        if len(self.samples) < MIN_SAMPLES:
+        provisional = len(self.samples) == 2 and isinstance(baseline,(int,float)) and isfinite(baseline) and 150<=baseline<=500
+        if len(self.samples) < MIN_SAMPLES and not provisional:
             return None, None, 0
         weights = [min(s["km"],100) * 0.96**i for i,s in enumerate(reversed(self.samples))]
         weighted = list(zip(reversed(self.samples), weights, strict=True))
         global_rate = sum((s["soc"]/s["km"])*w for s,w in weighted) / sum(weights)
+        # Two independent >=20 km / >=5-point samples already contain useful
+        # evidence, but are not enough for full confidence. Blend rates (not
+        # distances) with one prior observation. Never use a single short trip.
+        if provisional:
+            return round(100 / ((2*global_rate + 100/baseline)/3),1), "learning_provisional", 0
         nearby = []
         if temperature is not None:
             for s,w in weighted:

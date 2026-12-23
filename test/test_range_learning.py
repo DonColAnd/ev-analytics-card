@@ -37,6 +37,19 @@ class TestLearning(unittest.TestCase):
         self.assertEqual((kind,count),("learned",0))
         self.assertEqual(m.bucket_km,0)
 
+    def test_provisional_range_blends_two_samples_and_baseline_in_consumption_space(self):
+        m=model.RangeLearner()
+        self.accept(m,25,6,6)
+        self.assertIsNone(m.estimate(6,304)[0])
+        self.accept(m,25,6,6)
+        result,basis,n=m.estimate(6,304)
+        self.assertEqual(basis,"learning_provisional")
+        self.assertEqual(n,0)
+        self.assertAlmostEqual(result,100/((2*.24+100/304)/3),places=1)
+        self.assertTrue(304<result<417)
+        self.accept(m,25,6,6)
+        self.assertEqual(m.estimate(6,304)[1],"learned_temperature")
+
     def test_implausible_samples_are_excluded(self):
         m=model.RangeLearner()
         self.accept(m,110,5,0)

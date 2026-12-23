@@ -61,9 +61,10 @@ const DE={
  "Cold / warm comparison":"Kalt-/Warmvergleich","Cold":"Kalt","Warm":"Warm","Comparable trip distances only. Cold: up to 5 °C. Warm: 15 °C and above.":"Nur ähnliche Fahrtstrecken. Kalt: bis 5 °C. Warm: ab 15 °C.",
  "This period needs at least three cold and three warm trips of a similar distance.":"Für den Vergleich braucht es im Zeitraum mindestens drei kalte und drei warme Fahrten ähnlicher Länge.",
  "Range forecast":"Reichweitenprognose","Range at 100%":"Reichweite bei 100 %","Predicted use":"Verbrauchsprognose","Why this range?":"Warum diese Reichweite?",
+ "Consumption is uncertain because the battery changed by only one or two percentage points.":"Verbrauch ist ungenau: Der Akkustand änderte sich nur um ein bis zwei Prozentpunkte.","Provisional range":"Vorläufige Reichweite",
  "Learning samples":"Lernfahrten","Similar-temperature samples":"Fahrten bei ähnlicher Temperatur","Charge reference":"Ladereferenz",
  "EVCC session":"EVCC-Ladevorgang","Other charging":"Ladung ohne EVCC","In progress":"Läuft noch","Battery gain (estimated)":"Akku-Zuwachs (geschätzt)",
- "Observed grid energy":"Gemessene Ladeenergie","Estimated grid energy":"Geschätzte Ladeenergie","Estimated losses":"Geschätzte Ladeverluste",
+ "Verified EVCC session energy":"Bestätigte EVCC-Ladeenergie","Observed grid energy":"Gemessene Ladeenergie","Estimated grid energy":"Geschätzte Ladeenergie","Estimated losses":"Geschätzte Ladeverluste",
  "EVCC reported cost":"EVCC-Gesamtkosten","EVCC reported rate":"EVCC-Durchschnittspreis","PV share · EVCC":"PV-Anteil · EVCC",
  "Charging cost estimate":"Geschätzte Ladekosten","Merge with previous EVCC record":"Mit vorherigem EVCC-Eintrag zusammenführen","Confirm same physical charge":"Bestätigen: derselbe Ladevorgang","Merge failed":"Zusammenführung fehlgeschlagen","Merge saved":"Zusammenführung gespeichert","Only confirm if the vehicle remained connected for the same charging session. The latest whole EVCC bill is retained once.":"Nur bestätigen, wenn es wirklich derselbe physische Ladevorgang war. Die letzte EVCC-Gesamtabrechnung zählt einmal.","Cancel":"Abbrechen","Estimated cost, not a billing record.":"Geschätzte Kosten, kein Abrechnungsbeleg.",
  "Reported by EVCC. Charging losses are not added a second time.":"Von EVCC gemeldet. Ladeverluste werden nicht erneut aufgeschlagen.",
@@ -180,6 +181,7 @@ export function studioDetails(owner,d,onCharging=null){
   const metrics=[["Range at 100%",format(nz(attrs.full_range),"km")]];
   if(ids.expected_consumption)metrics.push(["Predicted use",values[ids.expected_consumption]??"—"]);
   a.append(grid(metrics));
+  if(attrs.range_basis==="learning_provisional")a.append(hint("Provisional range"));
   if(!hide){
    const b=fold("range","Why this range?");
    b.append(hint(t(RANGE_BASIS[attrs.range_basis]??"—")));
@@ -237,7 +239,9 @@ export function studioDetails(owner,d,onCharging=null){
    if(mixed){b.append(grid([["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)]]));return b;}
    const metrics=[["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)],["Battery energy",format(r.kwh,"kWh",2)],["Allocated cost per 100 km",full?money(100*r.allocatedCost/r.km,current.currency):"—"]];
    if(current.type==="bev"&&start!==null&&start>=0&&start<=100&&end!==null&&end>=0&&end<=100)metrics.push(["Battery level",percent(start)+" → "+percent(end)]);
-   b.append(grid(metrics),hint(full?"Cost from the energy mix at the time of the trip.":"A reliable cost is missing for at least part of this trip."));
+   b.append(grid(metrics));
+   if(start!==null&&end!==null&&Number.isInteger(start)&&Number.isInteger(end)&&start-end>=0&&start-end<=2)b.append(hint("Consumption is uncertain because the battery changed by only one or two percentage points."));
+   b.append(hint(full?"Cost from the energy mix at the time of the trip.":"A reliable cost is missing for at least part of this trip."));
    const editor=current.type==="bev"&&r.kwh!==null?priceEditor(owner,owner._hass,current.id,"trip",r.recordId,r.price,r.currency,t):null;
    if(editor||r.cost!==null){const p=mk("div");p.append(hint(t("Replacement cost estimate")+": "+money(r.cost,r.currency??current.currency)));if(editor)p.append(editor);b.append(p);}
    return b;
@@ -283,10 +287,12 @@ export function studioDetails(owner,d,onCharging=null){
    const cost=numericCost===null?t("Not priced"):(reported===null?"≈ ":"")+money(numericCost,currency);
    const src=evcc?t("EVCC session"):t(chargeSource(r.source));
    const partial=r.meter_partial||(observed!==null&&stored!==null&&observed<stored);
-   const useEstimate=gridEst!==null&&(observed===null||partial);
-   const title=stamp(r.end)+" · "+(useEstimate?"≈ ":"")+format(useEstimate?gridEst:observed??gridEst,"kWh",1);
+   const verified=nz(r.verified_evcc_grid_kwh);
+   const useEstimate=verified===null&&gridEst!==null&&(observed===null||partial);
+   const title=stamp(r.end)+" · "+(useEstimate?"≈ ":"")+format(verified??(useEstimate?gridEst:observed??gridEst),"kWh",1);
    const b=fold(chargeKey(r),title,"sd-row",src+(r.status!=="closed"&&r.status?" · "+t("In progress"):""),cost);
    const metrics=[["Battery level",percent(nz(r.start_soc))+" → "+percent(nz(r.end_soc))],["Battery gain (estimated)",format(stored,"kWh",1)]];
+   if(verified!==null)metrics.push(["Verified EVCC session energy",format(verified,"kWh",1)]);
    if(observed!==null)metrics.push(["Observed grid energy",format(observed,"kWh",1)]);
    if(gridEst!==null)metrics.push(["Estimated grid energy",format(gridEst,"kWh",1)]);
    if(!evcc&&gridEst!==null&&stored!==null&&gridEst>=stored)metrics.push(["Estimated losses",format(gridEst-stored,"kWh",1)]);
