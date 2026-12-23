@@ -85,3 +85,37 @@ set_opening_price:
           max: 10
           step: 0.001
           mode: box
+
+merge_evcc_charge:
+  name: Merge split EVCC charging session
+  description: Combine the two newest consecutive records of the same confirmed physical EVCC charging session. The latest whole-session EVCC price is kept once; measured intervals and SOC endpoints are preserved. Other sessions are not changed.
+  fields:
+    entry_id:
+      name: Vehicle
+      required: true
+      selector:
+        config_entry:
+          integration: ev_analytics
+    older_record_id:
+      name: Older record ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 99999999999999
+          step: 1
+          mode: box
+    newer_record_id:
+      name: Newer record ID
+      required: true
+      selector:
+        number:
+          min: 1
+          max: 99999999999999
+          step: 1
+          mode: box
+    confirmed_same_session:
+      name: Both records belong to the same physical session
+      required: true
+      selector:
+        boolean:

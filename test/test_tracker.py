@@ -229,6 +229,129 @@ class TrackerTests(unittest.TestCase):
         self.sample(6,700,61,True)
         self.assertEqual(len(self.t.charge_history),1)
 
+    def test_reconfigure_evcc_meter_price_preserves_session_and_baselines(self):
+        matched=dict(wall_charging=True,wall_connected=True,wall_for_vehicle=True)
+        self.sample(100,700,55)
+        self.sample(101,700,55,**matched)
+        first=self.t.charge_session["record_id"]
+        self.sample(200,700,85,**matched)
+        restored=Tracker.from_store(asdict(self.t),304,74.8)
+        self.assertTrue(restored.reconfigure_charge_sources(now=201,meter_changed=True,cost_changed=True,rate_changed=True))
+        # A current-session total was already measured before the reconfiguration.
+        out=restored.observe(now=202,km=700,soc=85,ignition=False,**matched,grid_total=2000,
+            session_cost=9.50,cost_at=200,session_rate=.36,rate_at=200)
+        self.assertEqual(out["charge_history"],1)
+        self.assertEqual(out["charges"][-1]["record_id"],first)
+        self.assertEqual(out["charges"][-1]["start_soc"],55)
+        self.assertIsNone(out["last_charge_grid"])
+        self.assertEqual(out["last_charge_evcc_reported_cost"],9.50)
+        self.assertEqual(out["last_charge_evcc_reported_rate"],.36)
+        out=restored.observe(now=203,km=700,soc=86,ignition=False,**matched,grid_total=2001.3,
+            session_cost=10,cost_at=203)
+        self.assertEqual(out["charge_history"],1)
+        self.assertAlmostEqual(out["last_charge_stored"],23.188)
+        self.assertAlmostEqual(out["last_charge_grid"],1.3)
+        self.assertTrue(out["charges"][-1]["meter_partial"])
+        restored=Tracker.from_store(asdict(restored),304,74.8)
+        self.assertFalse(restored.reconfigure_charge_sources(now=203.5))
+        # Another reconfiguration on the same connection cannot add the new meter's lifetime total.
+        restored.reconfigure_charge_sources(now=204,meter_changed=True)
+        restored.observe(now=205,km=700,soc=86,ignition=False,**matched,grid_total=5)
+        out=restored.observe(now=206,km=700,soc=87,ignition=False,**matched,grid_total=6)
+        self.assertEqual(out["charge_history"],1)
+        self.assertAlmostEqual(out["last_charge_grid"],2.3)
+        self.assertEqual(len(restored.ledger["events"]),0)
+        restored.observe(now=220,km=700,soc=87,ignition=True,wall_connected=False,wall_charging=False,wall_for_vehicle=True)
+        self.assertEqual(len(restored.charge_history),1)
+        self.assertEqual(len(restored.ledger["events"]),1)
+
+    def test_temporary_unknown_wall_identity_does_not_close_or_capture_foreign_price(self):
+        self.sample(100,700,55,wall_charging=True,wall_connected=True,wall_for_vehicle=True,grid_total=10)
+        rid=self.t.charge_session["record_id"]
+        self.sample(101,700,60,wall_charging=True,wall_connected=True,wall_for_vehicle=None,grid_total=20,session_cost=99,cost_at=101)
+        self.assertEqual(self.t.charge_session["record_id"],rid)
+        self.assertIsNone(self.t.charge_session.get("evcc_reported_cost"))
+        self.sample(102,700,61,wall_charging=True,wall_connected=True,wall_for_vehicle=True,grid_total=21,session_cost=4,cost_at=102)
+        self.assertEqual(self.t.charge_session["record_id"],rid)
+        self.assertEqual(self.t.charge_session["evcc_reported_cost"],4)
+        self.assertEqual(self.t.charge_session["meter_delta"],0)
+        self.assertTrue(self.t.charge_session["meter_partial"])
+        self.sample(103,700,61,wall_charging=True,wall_connected=True,wall_for_vehicle=False,grid_total=22)
+        self.assertIsNone(self.t.charge_session)
+        self.assertEqual(len(self.t.charge_history),1)
+
+    def test_identity_change_closes_old_session_without_reusing_earlier_soc(self):
+        matched=dict(wall_charging=True,wall_connected=True,wall_for_vehicle=True)
+        self.sample(100,700,55,**matched)
+        self.sample(101,700,85,**matched)
+        old_id=self.t.charge_session["record_id"]
+        self.t.reconfigure_charge_sources(now=102,identity_changed=True)
+        self.assertEqual(len(self.t.charge_history),1)
+        self.assertEqual(self.t.park_floor_soc,85)
+        self.sample(103,700,85,**matched,session_cost=10,cost_at=101)
+        self.assertNotEqual(self.t.charge_session["record_id"],old_id)
+        self.assertEqual(self.t.charge_session["start_soc"],85)
+        self.assertIsNone(self.t.charge_session.get("evcc_reported_cost"))
+
+    def split_evcc_fixture(self, live=True):
+        matched=dict(wall_charging=True,wall_connected=True,wall_for_vehicle=True)
+        self.sample(100,700,55)
+        self.sample(101,700,55,**matched)
+        self.sample(200,700,85,**matched)
+        self.t._finish_charge()  # simulate the old reload bug
+        self.sample(201,700,85,**matched,grid_total=2000,session_cost=9.5,cost_at=201)
+        self.sample(202,700,86,**matched,grid_total=2001.3,session_cost=10,cost_at=202)
+        older=self.t.charge_history[-1]["record_id"]
+        newer=self.t.charge_session["record_id"]
+        self.assertEqual(self.t.charge_session["start_soc"],55) # old overlap
+        if not live:
+            self.t._finish_charge()
+        return older,newer
+
+    def test_merge_overlapping_live_fragments_replays_cost_ledger_once(self):
+        older,newer=self.split_evcc_fixture()
+        self.assertEqual(len(self.t.ledger["events"]),1)
+        self.t.merge_recent_evcc_charge(older,newer)
+        self.assertEqual(len(self.t.charge_history),0)
+        self.assertEqual(len(self.t.ledger["events"]),0)
+        out=self.t.outputs(700,86)
+        self.assertEqual(out["charge_history"],1)
+        self.assertEqual(out["last_charge_evcc_reported_cost"],10)
+        self.assertAlmostEqual(out["last_charge_stored"],23.188)
+        self.assertAlmostEqual(out["last_charge_grid"],1.3)
+        self.assertEqual(out["charges"][0]["merged_record_ids"],[older,newer])
+        self.assertEqual(self.t.charge_merge_audit[-1]["older"]["record_id"],older)
+        self.t._finish_charge()
+        self.assertEqual(len(self.t.ledger["events"]),1)
+        self.assertEqual(self.t.ledger["events"][0]["cost"],10)
+        self.assertAlmostEqual(self.t.ledger["events"][0]["energy"],23.188)
+        self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer)
+
+    def test_merge_closed_fragments_preserves_whole_session_bill_once(self):
+        older,newer=self.split_evcc_fixture(live=False)
+        self.assertEqual(len(self.t.ledger["events"]),2)
+        r=self.t.merge_recent_evcc_charge(older,newer)
+        self.assertEqual(len(self.t.charge_history),1)
+        self.assertEqual(r["start_soc"],55)
+        self.assertEqual(r["end_soc"],86)
+        self.assertEqual(r["evcc_reported_cost"],10)
+        self.assertAlmostEqual(r["stored_kwh"],23.188)
+        self.assertEqual(len(self.t.ledger["events"]),1)
+        self.assertAlmostEqual(self.t.ledger["events"][0]["energy"],23.188)
+        self.assertEqual(self.t.ledger["events"][0]["cost"],10)
+
+    def test_merge_rejects_movement_and_intervening_ledger_event_without_mutation(self):
+        older,newer=self.split_evcc_fixture(live=False)
+        self.t.charge_history[-1]["km"]=701
+        prior=asdict(self.t)
+        self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer)
+        self.assertEqual(asdict(self.t),prior)
+        self.t.charge_history[-1]["km"]=700
+        tracker.ledger.post_trip(self.t.ledger,123,203,86,85,74.8,5,.748)
+        prior=asdict(self.t)
+        self.assertRaises(ValueError,self.t.merge_recent_evcc_charge,older,newer)
+        self.assertEqual(asdict(self.t),prior)
+
     def test_reset_meter_and_other_vehicle_never_count_as_own(self):
         self.sample(0,700,60)
         self.sample(1,700,60,wall_charging=True,wall_connected=True,wall_for_vehicle=True,grid_total=100)

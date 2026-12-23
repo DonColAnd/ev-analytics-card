@@ -816,3 +816,19 @@ test("Studio hybrid independently fills SOC and tank bars and keeps zero distinc
  assert.equal(card.socText.textContent,"0 %");assert.equal(card.fuelPct.textContent,"—");assert.equal(card.fuelBar.attributes["aria-valuenow"],undefined);
  assert.equal(card.fuelRange.textContent,"380 km");assert.doesNotMatch(text(card.overview),/401 km/);
 });
+
+test("Studio prompts before repairing the latest same-session EVCC records and labels partial meter intervals",async()=>{
+ const now=Math.floor(Date.now()/1000),mk=(key,s,attr={})=>({state:String(s),attributes:{ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"BYD",...attr}});
+ let request;
+ const shared={source:"evcc",currency:"EUR",km:947,capacity_kwh:74.8,efficiency:.9,start_soc:55};
+ const earlier={...shared,record_id:100,start:now-3600,end:now-300,status:"closed",end_soc:85,stored_kwh:22.44,estimated_grid_kwh:24.9};
+ const latest={...shared,record_id:200,start:now-200,end:now-1,status:"observed",end_soc:86,stored_kwh:23.188,observed_grid_kwh:1.3,estimated_grid_kwh:25.8,evcc_reported_cost:10};
+ const h={...hass,states:{"sensor.a":mk("soc",86,{}),"sensor.c":mk("charge_history",2,{charges:[earlier,latest]})},callService:async(domain,service,data)=>{request={domain,service,data};}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;card.showSection("charging");
+ const flatten=n=>[n,...n.children.flatMap(flatten)];
+ assert.match(text(card.details.panel),/≈ 25.8 kWh/);
+ const button=flatten(card.details.panel).find(n=>n.textContent==="Merge with previous EVCC record");
+ assert.ok(button);button.listeners.click();assert.equal(request,undefined);
+ const confirm=flatten(card.details.panel).find(n=>n.textContent==="Confirm same physical charge");assert.ok(confirm);
+ await confirm.listeners.click();assert.deepEqual(request,{domain:"ev_analytics",service:"merge_evcc_charge",data:{entry_id:"A",older_record_id:100,newer_record_id:200,confirmed_same_session:true}});
+});

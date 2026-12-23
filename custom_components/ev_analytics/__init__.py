@@ -148,7 +148,7 @@ class Runtime:
     def refresh(self, _event=None):
         km, soc = self.number(ODOMETER), self.number(SOC)
         vehicle = self.state(EVCC_VEHICLE)
-        wall_for_vehicle = bool(vehicle and vehicle.state == self.data.get(EVCC_VALUE))
+        wall_for_vehicle = (vehicle.state == self.data.get(EVCC_VALUE) if vehicle and vehicle.state.lower() not in ("unknown","unavailable","","none","null","no vehicle") else None)
         before = asdict(self.tracker)
         before_learning = asdict(self.learner)
         now = dt_util.utcnow().timestamp()
@@ -231,7 +231,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/studio-details.js", str(Path(__file__).parent / "studio-details.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.11")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.12")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -293,6 +293,28 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         vol.Required("record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
         vol.Required("price_per_kwh"):vol.All(vol.Coerce(float),vol.Range(min=0,max=10)),
     }))
+    async def merge_evcc_charge(call):
+        runtime=hass.data[DOMAIN].get(call.data["entry_id"])
+        if runtime is None:
+            raise HomeAssistantError("Select an EV Analytics vehicle.")
+        older,newer=call.data["older_record_id"],call.data["newer_record_id"]
+        if not call.data["confirmed_same_session"] or not all(valid(x,1) and int(x)==x for x in (older,newer)):
+            raise HomeAssistantError("Confirm that both exact records are one physical charging session.")
+        try:
+            runtime.tracker.merge_recent_evcc_charge(int(older),int(newer))
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        await runtime.store.async_save(runtime.snapshot())
+        runtime.refresh()
+        await runtime.store.async_save(runtime.snapshot())
+
+    hass.services.async_register(DOMAIN,"merge_evcc_charge",merge_evcc_charge,schema=vol.Schema({
+        vol.Required("entry_id"):str,
+        vol.Required("older_record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
+        vol.Required("newer_record_id"):vol.All(vol.Coerce(float),vol.Range(min=1)),
+        vol.Required("confirmed_same_session"):bool,
+    }))
+
     async def set_opening_price(call):
         runtime=hass.data[DOMAIN].get(call.data["entry_id"])
         if runtime is None:
@@ -328,15 +350,16 @@ async def async_setup_entry(hass, entry):
     ):
         saved = {}
     tracker = Tracker.from_store(saved.get("data"), entry.data.get(FALLBACK,304), entry.data.get(CAPACITY,1))
-    # Never span a meter or EVCC identity change in one accounting window.
-    if tracker.charge_session and (switching or saved.get("grid_source") != entry.data.get(EVCC_GRID_TOTAL)
-            or saved.get("cost_source") != entry.data.get(EVCC_SESSION_COST)
-            or saved.get("rate_source") != entry.data.get(EVCC_SESSION_RATE)
-            or saved.get("wall_identity") != [entry.data.get(EVCC_VEHICLE), entry.data.get(EVCC_VALUE)]):
-        tracker._finish_charge()
-    if tracker.charge_session and saved.get("pv_source") != entry.data.get(EVCC_PV_SHARE):
-        tracker.charge_session.pop("evcc_pv_share", None)
-        tracker.charge_session["pv_capture_after"] = dt_util.utcnow().timestamp()
+    # Measurement source edits must not end a physical charging session.
+    # An actual EVCC identity/mode change remains an accounting boundary.
+    reconfigured = tracker.reconfigure_charge_sources(
+        now=dt_util.utcnow().timestamp(),
+        identity_changed=switching or saved.get("wall_identity") != [entry.data.get(EVCC_VEHICLE), entry.data.get(EVCC_VALUE)],
+        meter_changed=saved.get("grid_source") != entry.data.get(EVCC_GRID_TOTAL),
+        cost_changed=saved.get("cost_source") != entry.data.get(EVCC_SESSION_COST),
+        rate_changed=saved.get("rate_source") != entry.data.get(EVCC_SESSION_RATE),
+        pv_changed=saved.get("pv_source") != entry.data.get(EVCC_PV_SHARE),
+    )
     if switching:
         tracker.trip_start_at = tracker.trip_start_km = tracker.trip_start_soc = None
         tracker.off_since = tracker.trip_stop_soc = tracker.correction_start = tracker.correction_until = None
@@ -344,7 +367,7 @@ async def async_setup_entry(hass, entry):
     learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
     runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner, mode_archive)
     runtime.refresh()
-    if switching:
+    if switching or reconfigured:
         await store.async_save(runtime.snapshot())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN][entry.entry_id] = runtime

@@ -65,7 +65,7 @@ const DE={
  "EVCC session":"EVCC-Ladevorgang","Other charging":"Ladung ohne EVCC","In progress":"Läuft noch","Battery gain (estimated)":"Akku-Zuwachs (geschätzt)",
  "Observed grid energy":"Gemessene Ladeenergie","Estimated grid energy":"Geschätzte Ladeenergie","Estimated losses":"Geschätzte Ladeverluste",
  "EVCC reported cost":"EVCC-Gesamtkosten","EVCC reported rate":"EVCC-Durchschnittspreis","PV share · EVCC":"PV-Anteil · EVCC",
- "Charging cost estimate":"Geschätzte Ladekosten","Estimated cost, not a billing record.":"Geschätzte Kosten, kein Abrechnungsbeleg.",
+ "Charging cost estimate":"Geschätzte Ladekosten","Merge with previous EVCC record":"Mit vorherigem EVCC-Eintrag zusammenführen","Confirm same physical charge":"Bestätigen: derselbe Ladevorgang","Merge failed":"Zusammenführung fehlgeschlagen","Merge saved":"Zusammenführung gespeichert","Only confirm if the vehicle remained connected for the same charging session. The latest whole EVCC bill is retained once.":"Nur bestätigen, wenn es wirklich derselbe physische Ladevorgang war. Die letzte EVCC-Gesamtabrechnung zählt einmal.","Cancel":"Abbrechen","Estimated cost, not a billing record.":"Geschätzte Kosten, kein Abrechnungsbeleg.",
  "Reported by EVCC. Charging losses are not added a second time.":"Von EVCC gemeldet. Ladeverluste werden nicht erneut aufgeschlagen.",
  "This value only covers the observed meter interval.":"Der Wert umfasst nur das beobachtete Messintervall.",
 };
@@ -87,7 +87,7 @@ export function studioDetails(owner,d,onCharging=null){
  periods.setAttribute("role","group");periods.setAttribute("aria-label",t("Period"));intro.append(name,heading);
  const tabs=mk("div","sd-tabs"), panel=mk("section","sd-inner sd-panel");const id="ev-details-"+ ++uid;
  panel.setAttribute("id",id);panel.setAttribute("role","tabpanel");tabs.setAttribute("role","tablist");tabs.setAttribute("aria-label",t("Statistics"));
- let current=null,currentKey="",days=30,tab="usage",picked=null,scope="all",lastInsightsTab="usage";
+ let current=null,currentKey="",days=30,tab="usage",picked=null,scope="all",lastInsightsTab="usage",mergePending=null,mergeBusy=false,mergeError="";
  const expanded=new Set();
  const tabOpts=[["usage","Consumption"],["trips","Trips"],["charges","Charging"]];
  const tabButtons=tabOpts.map(([key,label])=>{const b=action(t(label),"",()=>show(key,true));b.textContent=t(label);b.setAttribute("role","tab");b.setAttribute("id",id+"-"+key);b.setAttribute("aria-controls",id);return b;});
@@ -247,13 +247,44 @@ export function studioDetails(owner,d,onCharging=null){
   if(metrics.length)monthly.append(grid(metrics));
   panel.replaceChildren(section("Trip log",s.trips.length+" "+t("trips")+" · "+t("Newest first")),...list,...(!list.length?[hint("No recorded trips in this period.")]:[]),...(metrics.length?[monthly]:[]));
  }
+ function mergeCandidate(newer,older){
+   if(!newer||!older||[newer,older].some(r=>r.source!=="evcc"||!Number.isInteger(r.record_id)))return false;
+   const a=nz(older.start_soc),b=nz(older.end_soc),c=nz(newer.start_soc),d=nz(newer.end_soc);
+   return [a,b,c,d].every(n=>n!==null&&n>=0&&n<=100)&&a<=b&&b<=d&&c<=d&&(Math.abs(c-a)<=.1||Math.abs(c-b)<=1)&&
+     valid(older.km)&&valid(newer.km)&&Math.abs(older.km-newer.km)<=.1&&valid(older.end)&&valid(newer.start)&&
+     newer.start>=older.end&&newer.start-older.end<=1800&&older.capacity_kwh===newer.capacity_kwh&&older.efficiency===newer.efficiency&&older.currency===newer.currency;
+ }
+ function mergeControl(b,r,older){
+   if(!mergeCandidate(r,older)||typeof owner._hass?.callService!=="function")return;
+   const entry=current.id,key=entry+":"+older.record_id+":"+r.record_id;
+   const box=mk("div","price-editor");
+   if(mergePending!==key){
+     const ask=action(t("Merge with previous EVCC record"),"",()=>{mergePending=key;mergeError="";expanded.add(chargeKey(r));drawPanel();});ask.textContent=t("Merge with previous EVCC record");ask.style.gridColumn="1/-1";box.append(ask);
+   }else{
+     box.append(hint("Only confirm if the vehicle remained connected for the same charging session. The latest whole EVCC bill is retained once."));
+     const cancel=action(t("Cancel"),"",()=>{mergePending=null;mergeError="";drawPanel();});cancel.textContent=t("Cancel");
+     const confirm=action(t("Confirm same physical charge"),"",async()=>{
+       if(mergeBusy||current?.id!==entry||mergePending!==key)return;
+       mergeBusy=true;confirm.disabled=true;cancel.disabled=true;
+       try{
+         await owner._hass.callService("ev_analytics","merge_evcc_charge",{entry_id:entry,older_record_id:older.record_id,newer_record_id:r.record_id,confirmed_same_session:true});
+         mergePending=null;mergeError="";
+       }catch(error){mergeError=t("Merge failed")+(error?.message?": "+error.message:"");}
+       finally{mergeBusy=false;if(current?.id===entry)drawPanel();}
+     });confirm.textContent=t("Confirm same physical charge");confirm.disabled=cancel.disabled=mergeBusy;box.append(cancel,confirm);
+     if(mergeError)box.append(mk("p","sd-muted hint",mergeError));
+   }
+   b.append(box);
+ }
  function charges(s){
-  const list=s.charges.map(r=>{
+  const list=s.charges.map((r,index)=>{
    const evcc=r.source==="evcc",currency=r.currency??current.currency,stored=nz(r.stored_kwh),gridEst=nz(r.estimated_grid_kwh),observed=nz(r.observed_grid_kwh);
    const reported=evcc?nz(r.evcc_reported_cost):null,numericCost=reported??nz(r.analytics_cost);
    const cost=numericCost===null?t("Not priced"):(reported===null?"≈ ":"")+money(numericCost,currency);
    const src=evcc?t("EVCC session"):t(chargeSource(r.source));
-   const title=stamp(r.end)+" · "+format(observed??gridEst,"kWh",1);
+   const partial=r.meter_partial||(observed!==null&&stored!==null&&observed<stored);
+   const useEstimate=gridEst!==null&&(observed===null||partial);
+   const title=stamp(r.end)+" · "+(useEstimate?"≈ ":"")+format(useEstimate?gridEst:observed??gridEst,"kWh",1);
    const b=fold(chargeKey(r),title,"sd-row",src+(r.status!=="closed"&&r.status?" · "+t("In progress"):""),cost);
    const metrics=[["Battery level",percent(nz(r.start_soc))+" → "+percent(nz(r.end_soc))],["Battery gain (estimated)",format(stored,"kWh",1)]];
    if(observed!==null)metrics.push(["Observed grid energy",format(observed,"kWh",1)]);
@@ -268,6 +299,9 @@ export function studioDetails(owner,d,onCharging=null){
    if(reported!==null)b.append(hint("Reported by EVCC. Charging losses are not added a second time."));
    else if(numericCost!==null)b.append(hint("Estimated cost, not a billing record."));
    if(!evcc&&gridEst!==null){const e=priceEditor(owner,owner._hass,current.id,"charge",r.record_id,r.price_per_kwh,r.currency,t);if(e)b.append(e);}
+   // Never automatically join separate plug-ins. Offer an explicit correction
+   // only for the two newest candidate records of the selected vehicle.
+   if(index===0&&Math.max(...current.charges.map(x=>x.record_id??0))===r.record_id&&s.charges[1])mergeControl(b,r,s.charges[1]);
    return b;
   });
   panel.replaceChildren(scope==="charging"?mk("p","sd-muted",s.charges.length+" · "+t("Newest first")):section("Charge log",s.charges.length+" · "+t("Newest first")),...list,...(!list.length?[hint("No charging events in this period.")]:[]));

@@ -1,5 +1,6 @@
 """Pure, persisted EV trip, charge and range logic."""
 from dataclasses import dataclass, field, fields
+from copy import deepcopy
 from math import isfinite
 from . import cost_ledger as ledger
 
@@ -64,6 +65,7 @@ class Tracker:
     ref_source: str | None = None
     ref_at: float | None = None
     ledger: dict = field(default_factory=dict)
+    charge_merge_audit: list = field(default_factory=list)
 
     @classmethod
     def from_store(cls, data, fallback_km, capacity_kwh):
@@ -111,6 +113,8 @@ class Tracker:
                 "start_soc": session["start_soc"], "end_soc": session["end_soc"],
                 "stored_kwh": round(stored, 3) if stored is not None else None,
                 "observed_grid_kwh": round(meter, 3) if meter is not None else None,
+                "meter_partial": bool(session.get("meter_partial")),
+                "merged_record_ids": session.get("merged_record_ids", []),
                 "estimated_grid_kwh": round(estimated_grid, 3) if estimated_grid is not None else None,
                 "estimated_cost": round(cost, 2) if cost is not None else None,
                 "observed_cost": round(meter*session["price"],2) if meter is not None and session["price"] is not None else None,
@@ -138,9 +142,120 @@ class Tracker:
             "source": source, "status": "observed", "start_soc": baseline, "end_soc": baseline, "start_exact":now,
             "tariff_soc":baseline,"tariff_rate":price,"tariff_cost":0.0,"tariff_known":True,
             "meter_last": meter if source == "evcc" else None, "meter_good": source == "evcc" and meter is not None,
-            "meter_delta": 0.0, "capacity": self.capacity_kwh, "efficiency": efficiency,
+            "meter_delta": 0.0, "meter_partial":source=="evcc" and meter is None, "capacity": self.capacity_kwh, "efficiency": efficiency,
             "price": price, "currency": currency, "wall_unplugged": False, "plug_unplugged": False,
             "cost_capture_after": now, "price_source": "configured" if price is not None else None}
+
+    def reconfigure_charge_sources(self, *, now, identity_changed=False, meter_changed=False,
+                                   cost_changed=False, rate_changed=False, pv_changed=False):
+        """Keep the physical plug-in session; only rebase changed measurement sources."""
+        active=self.charge_session
+        if not active:
+            return False
+        if identity_changed:
+            # A different wallbox/vehicle association is not the same proven session.
+            self.park_km,self.park_floor_soc=active["km"],active.get("end_soc")
+            self._finish_charge()
+            return True
+        if meter_changed:
+            if not active.get("meter_good"):
+                active["meter_delta"]=0.0
+            active.update(meter_last=None,meter_good=True,meter_rebase=True,meter_partial=True)
+        if cost_changed:
+            active.pop("evcc_reported_cost",None)
+        if rate_changed:
+            active.pop("evcc_reported_rate",None)
+        # Capture EVCC's cumulative session price only if the new entity has
+        # actually updated since this physical session began, and matches the car.
+        if pv_changed:
+            active.pop("evcc_pv_share",None)
+            active["pv_capture_after"]=now
+        return meter_changed or cost_changed or rate_changed or pv_changed
+
+    def merge_recent_evcc_charge(self, older_id, newer_id):
+        """Explicit correction of the two newest fragments of ONE physical session.
+        Keep SOC endpoints, valid meter intervals and the newest whole-session
+        EVCC bill. Never sum overlapping SOC gains or cumulative EVCC prices.
+        """
+        if older_id==newer_id:
+            raise ValueError("Select two different recent EVCC charging records.")
+        active=self.charge_session
+        live=active is not None
+        if live:
+            if not self.charge_history or active.get("record_id")!=newer_id or self.charge_history[-1].get("record_id")!=older_id:
+                raise ValueError("Only the newest two consecutive EVCC records can be combined.")
+            older=self.charge_history[-1]
+            newer=self._record(active)
+        else:
+            if len(self.charge_history)<2 or [r.get("record_id") for r in self.charge_history[-2:]]!=[older_id,newer_id]:
+                raise ValueError("Only the newest two consecutive EVCC records can be combined.")
+            older,newer=self.charge_history[-2:]
+        if not newer or any(r.get("source")!="evcc" for r in (older,newer)):
+            raise ValueError("Both records must be EVCC charging sessions.")
+        a,b,c,d=(older.get("start_soc"),older.get("end_soc"),newer.get("start_soc"),newer.get("end_soc"))
+        if not all(valid(x,0,100) for x in (a,b,c,d)) or not a<=b<=d or not c<=d or not (abs(c-a)<=.1 or abs(c-b)<=1):
+            raise ValueError("The SOC endpoints do not support one continuous charge.")
+        if not all(valid(r.get("km")) for r in (older,newer)) or abs(older["km"]-newer["km"])>PARK_TOLERANCE_KM:
+            raise ValueError("The odometer changed between the records.")
+        if not all(valid(x) for x in (older.get("start"),older.get("end"),newer.get("start"),newer.get("end"))) or not older["start"]<=older["end"]<=newer["start"]<=newer["end"] or newer["start"]-older["end"]>1800:
+            raise ValueError("Records are not consecutive in time.")
+        capacity,efficiency=older.get("capacity_kwh"),older.get("efficiency")
+        if not valid(capacity,1,200) or not valid(efficiency,.5,1) or newer.get("capacity_kwh")!=capacity or newer.get("efficiency")!=efficiency or older.get("currency")!=newer.get("currency"):
+            raise ValueError("Battery capacity, charging efficiency and currency must match.")
+        # Refuse to rewrite history after a trip/another session or compaction.
+        new_ledger=deepcopy(self.ledger)
+        removed=[]
+        if new_ledger:
+            expected=[older_id] if live else [older_id,newer_id]
+            events=new_ledger["events"]
+            tail=events[-len(expected):]
+            if [(e.get("kind"),e.get("id")) for e in tail]!=[("charge",i) for i in expected]:
+                raise ValueError("The battery cost ledger has intervening or unavailable entries. Automatic repair is unsafe.")
+            removed=deepcopy(tail)
+            del events[-len(expected):]
+            ledger.replay(new_ledger)
+        # Sum only disjoint measured meter windows. The SOC range is the union,
+        # not the sum, because old reconfiguration reused the original SOC baseline.
+        measured=[r["observed_grid_kwh"] for r in (older,newer) if valid(r.get("observed_grid_kwh"))]
+        meter_delta=sum(measured)
+        contiguous=abs(c-b)<=.1
+        tariff_known=contiguous and all(r.get("tariff_method")=="observed" and ledger.number(r.get("tariff_cost")) for r in (older,newer))
+        tariff_cost=sum(r["tariff_cost"] for r in (older,newer)) if tariff_known else None
+        stored=(d-a)*capacity/100
+        grid=stored/efficiency
+        merged=deepcopy(newer)
+        lineage=list(dict.fromkeys([*older.get("merged_record_ids",[]),older_id,*newer.get("merged_record_ids",[]),newer_id]))
+        merged.update(record_id=older_id,start=older["start"],start_exact=older.get("start_exact",older["start"]),
+                      start_soc=a,end_soc=d,stored_kwh=round(stored,3) if stored>0 else None,
+                      estimated_grid_kwh=round(grid,3) if stored>0 else None,
+                      observed_grid_kwh=round(meter_delta,3) if meter_delta>0 else None,
+                      observed_cost=None,estimated_cost=round(tariff_cost,2) if tariff_known else None,
+                      tariff_method="observed" if tariff_known else "unpriced",tariff_cost=tariff_cost,
+                      meter_partial=True,merged_record_ids=lineage)
+        resulting_session=None
+        if live:
+            resulting_session=deepcopy(active)
+            resulting_session.update(record_id=older_id,start=merged["start"],start_exact=merged["start_exact"],
+                start_soc=a,end_soc=d,tariff_cost=tariff_cost or 0.0,tariff_known=tariff_known,
+                tariff_soc=d,meter_good=bool(active.get("meter_good") or meter_delta>0),
+                meter_delta=meter_delta,meter_partial=True,merged_record_ids=lineage)
+            if not active.get("meter_good") and meter_delta>0:
+                resulting_session.update(meter_last=None,meter_rebase=True)
+            new_history=self.charge_history[:-1]
+        else:
+            if new_ledger and not ledger.post_charge(new_ledger,merged,capacity):
+                raise ValueError("Could not replace the two ledger events safely.")
+            new_history=self.charge_history[:-2]+[merged]
+        audit={"older":deepcopy(older),"newer":deepcopy(newer),"ledger_events":removed}
+        if live:
+            audit["active_snapshot"]=deepcopy(active)
+        # Commit only after every validation and ledger replay succeeded.
+        self.ledger=new_ledger
+        self.charge_history=new_history
+        self.charge_session=resulting_session
+        self.charge_merge_audit=(self.charge_merge_audit+[audit])[-10:]
+        return merged
+
 
     def _accrue_tariff(self, session, soc, rate, currency):
         """Estimate interval charge cost using the price held before the observation.
@@ -189,10 +304,16 @@ class Tracker:
                 self.ref_source, self.ref_at = active["source"], active["end"]
         # A different car charging at the wallbox cannot extend this car's
         # meter window or turn an inferred non-EVCC charge into a home charge.
-        if active is not None and active["source"] == "evcc" and wall_charging is True and not wall_for_vehicle:
+        if active is not None and active["source"] == "evcc" and wall_charging is True and wall_for_vehicle is False:
             self._finish_charge()
             active = None
             self.park_km, self.park_floor_soc = km, soc
+        elif active is not None and active["source"] == "evcc" and wall_for_vehicle is None and active.get("meter_last") is not None:
+            # A temporary missing identity cannot establish whose energy was
+            # measured. Retain proven intervals, but do not bridge the gap.
+            if not active.get("meter_good"):
+                active["meter_delta"]=0.0
+            active.update(meter_last=None,meter_good=True,meter_rebase=True,meter_partial=True)
         # An unknown state is not evidence of movement or unplugging.
         late_odo = (active is not None and km is not None and km >= active["km"]
                     and ignition is False and phone is not True and self.correction_until is not None
@@ -243,7 +364,7 @@ class Tracker:
             active["source"] = "vehicle"
         if explicit_home and active["source"] != "evcc":
             # SOC was detected before EVCC reported the car. Meter coverage begins only now.
-            active.update(source="evcc", meter_last=meter, meter_good=meter is not None, meter_delta=0.0, cost_capture_after=now)
+            active.update(source="evcc", meter_last=meter, meter_good=meter is not None, meter_delta=0.0, meter_partial=True, cost_capture_after=now)
             if active.get("tariff_soc") != active.get("start_soc"):
                 active["tariff_known"]=False
             active["tariff_rate"]=home_price
@@ -260,14 +381,18 @@ class Tracker:
                 capture_after = active.get("cost_capture_after", active["start"])
                 for key, value, updated in (("evcc_reported_cost",session_cost,cost_at),
                                             ("evcc_reported_rate",session_rate,rate_at)):
-                    if currency==active["currency"] and valid(value,-1000000,1000000) and valid(updated,capture_after):
+                    if currency==active["currency"] and valid(value,-1000000,1000000) and valid(updated,capture_after,now):
                         if not (value==0 and active.get(key) not in (0,None) and wall_charging is not True):
                             active[key] = value
                 if valid(pv_share, 0, 100) and valid(pv_at, max(capture_after, active.get("start_exact", active["start"]), active.get("pv_capture_after", 0)), now):
                     # Ignore a zero reset while charging is paused or complete.
                     if wall_charging is True or pv_share != 0:
                         active["evcc_pv_share"] = pv_share
-                if valid(meter) and valid(active["meter_last"]) and active["meter_good"]:
+                if valid(meter) and active.get("meter_rebase"):
+                    # First observation of a changed cumulative source is only a
+                    # baseline. Never subtract readings from different meters.
+                    active.update(meter_last=meter,meter_good=True,meter_rebase=False)
+                elif valid(meter) and valid(active["meter_last"]) and active["meter_good"]:
                     delta = meter - active["meter_last"]
                     if delta < 0:
                         active["meter_good"] = False
@@ -276,6 +401,8 @@ class Tracker:
                         if delta > 0:
                             active["end"] = round(now)
                     active["meter_last"] = meter
+                elif valid(meter) and active.get("meter_last") is None:
+                    active.update(meter_last=meter,meter_good=True,meter_partial=True)
                 elif meter is None:
                     # Missing samples do not imply zero; a cumulative meter can recover.
                     pass
