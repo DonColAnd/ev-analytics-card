@@ -203,6 +203,33 @@ def trip_results(ledger):
     return {e["id"]:e["result"] for e in ledger.get("events",[]) if e["kind"]=="trip"}
 
 
+def estimate_trip_cost(allocation, energy, km, price, efficiency, price_currency, ledger_currency, price_source=None):
+    """Display-only fallback. Never posts to the cost ledger or counts as fully priced.
+    Prefer a contemporaneous/manual trip tariff, then extrapolate the known
+    portion of the battery mix AT THIS TRIP (never the current tariff).
+    """
+    a = allocation or {}
+    coverage = a.get("coverage")
+    if number(a.get("cost")) and number(coverage,1-EPS,1+EPS):
+        return {}
+    if not number(energy,EPS) or not number(km,EPS):
+        return {}
+    basis, cost, currency = None, None, None
+    if number(price,0,10) and number(efficiency,.5,1) and isinstance(price_currency,str) and price_currency:
+        cost=energy/efficiency*price
+        basis="manual_tariff" if price_source=="manual" else "replacement_tariff"
+        currency=price_currency
+    elif number(coverage,EPS,1) and number(a.get("known_cost")) and isinstance(ledger_currency,str) and ledger_currency:
+        cost=a["known_cost"]/coverage
+        basis="partial_mix"
+        currency=ledger_currency
+    if cost is None:
+        return {}
+    return {"estimated_trip_cost":round(cost,2),"estimated_trip_cost_per_100km":round(100*cost/km,2),
+            "estimated_trip_currency":currency,"estimated_trip_cost_basis":basis,
+            "estimated_trip_price_coverage":round(coverage*100,1) if number(coverage,0,1) else None}
+
+
 def summary(ledger, soc=None, capacity=None, active_charge=None):
     """Preview current charge/drive balance without posting it twice."""
     if not ledger:

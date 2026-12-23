@@ -804,6 +804,21 @@ test("Studio overview shows one live or completed trip, not the period totals, a
  assert.match(text(card.idleInfo),/Letzte Fahrt/);assert.match(text(card.idleInfo),/15.*km/);assert.match(text(card.idleInfo),/1,2 EUR/);
 });
 
+test("Studio shows manual and partial mix estimates distinctly, preserving actual-only averages",async()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"EV",...attrs}});
+ const now=Math.floor(Date.now()/1000);
+ const estimate={estimated_trip_cost:.8,estimated_trip_cost_per_100km:8,estimated_trip_currency:"EUR",estimated_trip_cost_basis:"manual_tariff"};
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{
+ "sensor.a":mk("soc",99,"%"),"sensor.log":mk("trip_history",2,"",{trips:[{end:now-1,km:10,kwh:2,...estimate},{end:now-50,km:10,kwh:2,allocated_cost:1,allocated_coverage:100,allocated_currency:"EUR"}],display_trip:{phase:"complete",km:10,min:25,consumption:20,...estimate}})}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ assert.match(text(card.idleInfo),/Geschätzte Fahrtkosten/);assert.match(text(card.idleInfo),/Eingetragener Fahrtpreis/);
+ card.showSection("insights");card.details.show("trips",true);
+ assert.match(text(card.details.panel),/≈ 0,80/);assert.match(text(card.details.panel),/Geschätzte Durchschnittskosten/);
+ const {detailSummary}=await import("../custom_components/ev_analytics/studio-details.js");
+ const s=detailSummary([{end:now,km:10,kwh:2,allocatedCost:1,allocatedCurrency:"EUR",allocatedCoverage:100},{end:now-10,km:10,kwh:2,estimatedCost:.8,estimatedCurrency:"EUR"},{end:now-20,km:10,kwh:2}],[],7,now,"EUR");
+ assert.equal(s.avgCost,10);assert.equal(s.approximateAvg,9);assert.equal(s.coveredKm,10);assert.equal(s.approximateKm,20);
+});
+
 test("Studio marks small SOC changes and provisional range without inventing measured consumption",()=>{
  const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"BYD",...attrs}});
  const now=Math.floor(Date.now()/1000);

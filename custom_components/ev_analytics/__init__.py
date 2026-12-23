@@ -193,10 +193,16 @@ class Runtime:
         trips=[]
         for trip in self.learner.trips:
             a=allocations.get(trip.get("record_id"))
-            trips.append({**trip, **({"allocated_cost":round(a["cost"],2) if a["cost"] is not None else None,
+            rough=cost_ledger.estimate_trip_cost(a,trip.get("kwh"),trip.get("km"),trip.get("price_per_kwh"),trip.get("efficiency"),trip.get("currency"),self.tracker.ledger.get("currency"),trip.get("price_source")) if self.electric_only else {}
+            trips.append({**trip, **rough, **({"allocated_cost":round(a["cost"],2) if a["cost"] is not None else None,
                                       "allocated_cost_per_km":round(a["cost_per_km"],4) if a["cost_per_km"] is not None else None,
                                       "allocated_coverage":round(a["coverage"]*100,1) if a["coverage"] is not None else None,
                                       "allocated_currency":self.tracker.ledger["currency"]} if a else {})})
+        display=values.get("display_trip")
+        if display and display.get("phase")=="complete":
+            latest=next((trip for trip in trips if trip.get("record_id")==self.tracker.last_trip_id),None)
+            if latest:
+                display.update({k:v for k,v in latest.items() if k.startswith("estimated_trip_")})
         # Reuse the ledger tariff priority, without altering persisted records.
         values["charges"] = [{**r, "analytics_cost": cost_ledger.charge_value(r)[0]} for r in values["charges"]]
         values.update(trip_history=len(trips), trips=trips,
@@ -231,7 +237,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/studio-details.js", str(Path(__file__).parent / "studio-details.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.13")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.14")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

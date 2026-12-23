@@ -1,4 +1,4 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.13";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.14";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -139,6 +139,7 @@ export function readTripHistory(hass, entity) {
       kwh: kwh !== null && kwh > 0 ? kwh : null,
       temp: temp !== null && temp >= -60 && temp <= 65 ? temp : null,
       allocatedCost:numberOf(trip?.allocated_cost), allocatedPerKm:numberOf(trip?.allocated_cost_per_km), allocatedCoverage:numberOf(trip?.allocated_coverage), allocatedCurrency:typeof trip?.allocated_currency==="string"?trip.allocated_currency:null,
+      estimatedCost:numberOf(trip?.estimated_trip_cost), estimatedRate:numberOf(trip?.estimated_trip_cost_per_100km), estimatedCurrency:trip?.estimated_trip_currency, estimatedBasis:trip?.estimated_trip_cost_basis, estimatedCoverage:numberOf(trip?.estimated_trip_price_coverage),
       cost: numberOf(trip?.cost), price: numberOf(trip?.price_per_kwh), priceSource: trip?.price_source, currency: typeof trip?.currency==="string" ? trip.currency : null,
     };
   }).filter(Boolean).sort((a,b) => b.end - a.end);

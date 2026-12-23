@@ -540,7 +540,7 @@ class Tracker:
             self.last_soc = soc
         if km is not None:
             self.last_km = km
-        return {**self.outputs(km,soc), "display_trip":self.display_trip(now,km,soc,electric_only)}
+        return {**self.outputs(km,soc), "display_trip":self.display_trip(now,km,soc,electric_only,driving_price,efficiency,currency)}
 
     def set_charge_price(self, record_id, price, currency):
         """Edit an inferred/non-EVCC charge estimate, preserving original measurements."""
@@ -564,9 +564,10 @@ class Tracker:
             ledger.correct_charge(self.ledger,updated)
             self.charge_history=[updated if r is record else r for r in self.charge_history]
 
-    def display_trip(self, now, km, soc, electric_only):
+    def display_trip(self, now, km, soc, electric_only, driving_price=None, efficiency=None, currency=None):
         """One coherent current/last trip view; don't change the persistent history."""
         drop = None
+        price_source = None
         if self.trip_start_at is not None:
             phase = "finishing" if self.off_since is not None else "active"
             distance = km-self.trip_start_km if valid(km) and valid(self.trip_start_km) and km>=self.trip_start_km else None
@@ -583,12 +584,14 @@ class Tracker:
             distance,seconds=self.last_trip_km,self.last_trip_seconds
             energy=self.last_trip_kwh if electric_only else None
             drop=self.last_trip_soc_drop if electric_only else None
+            driving_price,efficiency,currency=self.last_trip_price,self.last_trip_efficiency,self.last_trip_currency
             allocation=ledger.trip_results(self.ledger).get(self.last_trip_id) if electric_only and self.last_trip_id is not None else None
         else:
             return None
         cost=allocation.get("cost") if allocation else None
         coverage=allocation.get("coverage") if allocation else None
         fully_priced=coverage is not None and coverage>=1-ledger.EPS and ledger.number(cost)
+        estimate=ledger.estimate_trip_cost(allocation,energy,distance,driving_price,efficiency,currency,self.ledger.get("currency"),price_source) if electric_only else {}
         return {"phase":phase,"km":round(distance,3) if valid(distance) else None,
                 "min":round(seconds/60,1) if valid(seconds) else None,
                 "kwh":round(energy,3) if valid(energy) else None,
@@ -596,7 +599,7 @@ class Tracker:
                 "allocated_cost":round(cost,2) if fully_priced else None,
                 "cost_per_100km":round(100*cost/distance,2) if fully_priced and valid(distance) and distance>0 else None,
                 "currency":self.ledger.get("currency") if fully_priced else None,
-                "low_soc_resolution":valid(drop,0,2) and float(drop).is_integer()}
+                "low_soc_resolution":valid(drop,0,2) and float(drop).is_integer(), **estimate}
 
 
     def outputs(self, km, soc):

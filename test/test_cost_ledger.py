@@ -57,6 +57,30 @@ class CostLedgerTests(unittest.TestCase):
         l.set_opening_rate(ledger,.5,"EUR")
         self.assertAlmostEqual(l.trip_results(ledger)[2]["cost"],30)
 
+    def test_approximation_uses_saved_tariff_or_historic_partial_mix_without_posting(self):
+        ledger=l.new_ledger(0,55,100,"EUR")
+        l.post_charge(ledger,charge(1,1,55,100,None,"evcc",18),100)
+        l.post_trip(ledger,2,2,100,98,100,10,2)
+        r=l.trip_results(ledger)[2]
+        price=l.estimate_trip_cost(r,2,10,.36,.9,"EUR","EUR","manual")
+        self.assertEqual(price["estimated_trip_cost"],.8)
+        self.assertEqual(price["estimated_trip_cost_basis"],"manual_tariff")
+        self.assertEqual(price["estimated_trip_cost_per_100km"],8)
+        rough=l.estimate_trip_cost(r,2,10,None,None,None,"EUR")
+        self.assertEqual(rough["estimated_trip_cost"],.8)
+        self.assertEqual(rough["estimated_trip_price_coverage"],45)
+        self.assertEqual(rough["estimated_trip_cost_basis"],"partial_mix")
+        self.assertIsNone(l.trip_results(ledger)[2]["cost"])
+        self.assertIsNone(l.summary(ledger,98,100)["ledger_avg_cost_per_100km"])
+        l.post_charge(ledger,charge(3,3,98,100,.9),100)
+        self.assertEqual(l.estimate_trip_cost(l.trip_results(ledger)[2],2,10,None,None,None,"EUR"),rough)
+
+    def test_approximation_never_invents_zero_and_actual_wins(self):
+        self.assertEqual(l.estimate_trip_cost(None,2,10,None,.9,"EUR","EUR"),{})
+        self.assertEqual(l.estimate_trip_cost({"cost":0,"coverage":1},2,10,.36,.9,"EUR","EUR"),{})
+        self.assertEqual(l.estimate_trip_cost(None,None,10,.36,.9,"EUR","EUR"),{})
+        self.assertEqual(l.estimate_trip_cost(None,2,10,0,.9,"EUR","EUR")["estimated_trip_cost"],0)
+
     def test_manual_correction_replays_only_intentional_history(self):
         ledger=l.new_ledger(0,0,100,"EUR")
         r=charge(1,1,0,100,None)
