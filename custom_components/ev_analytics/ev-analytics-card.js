@@ -1,4 +1,5 @@
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.15";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.16";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.16";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -979,6 +980,9 @@ export function registerCards(registry = window.customElements) {
     if (!registry.get(tag)) registry.define(tag, class extends AnalyticsCard { static kind = kind; });
   }
   if (!registry.get(ultraTag)) registry.define(ultraTag, UltraCard);
+  const wallboxTag="ev-wallbox-studio";
+  if(!registry.get(wallboxTag))registry.define(wallboxTag,createWallboxCard({imagePath,ultraVehicles}));
+  if(!window.customCards.some(card=>card.type===wallboxTag))window.customCards.push({type:wallboxTag,name:"EV Analytics: Wallbox Live Studio",description:"EVCC charging session, charge mode and departure plan",preview:true});
   const studioTag="ev-vehicle-studio";
   const studioDeps={elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe};
   if(!registry.get(studioTag))registry.define(studioTag,createStudioCard(studioDeps));

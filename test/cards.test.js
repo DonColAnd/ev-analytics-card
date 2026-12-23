@@ -62,9 +62,9 @@ test("the picker lists only Studio cards while all existing card types still ren
   registerCards();
   registerCards();
   assert.deepEqual(window.customCards.filter(c=>c!==unrelated).map(c=>c.type).sort(),
-    ["ev-studio-controls","ev-studio-statistics","ev-vehicle-studio"]);
+    ["ev-studio-controls","ev-studio-statistics","ev-vehicle-studio","ev-wallbox-studio"]);
   assert.ok(window.customCards.includes(unrelated));
-  assert.equal(registry.size,7);
+  assert.equal(registry.size,8);
   for (const C of registry.values()) {
     assert.ok(C.getConfigForm().schema.length > 1);
     const card = new C();

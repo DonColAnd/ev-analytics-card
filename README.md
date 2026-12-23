@@ -90,6 +90,39 @@ Cockpit and Flow are retained design studies for later variants; they are not fi
 
 **Compact battery row (v0.8.2-alpha.6):** Studio shows the battery percentage at the start of the bar below the vehicle, with estimated range alongside it in whole units. The label stays readable when the fill is low; the existing charging colors and charge-limit marker are unchanged. To remove the range explanation completely, turn on **Hide range explanation** in the visual card editor (YAML: `hide_range_explanation: true`). The range calculation and forecast remain unchanged.
 
+### Wallbox Live Studio (v0.8.2-alpha.16)
+
+An independent, responsive fourth card for a shared EVCC charge point. It shows the currently selected EV, its local image, actual session power, SOC, charging limit, energy, cost, solar share and time. The cable and battery shimmer animate only when the EVCC charging binary sensor is on. The **Off / Smart / Fast** controls use native `off / smart / now` options. **Always charge** is separate and available only in Smart mode. Departure planning uses the existing `evcc_intg.set_vehicle_plan` service (exact matched vehicle, future HA-local date/time and target SOC); it never automatically switches modes or changes a charging limit. An existing plan can be removed explicitly. No commands run during rendering or on installation.
+
+Add **EV Analytics: Wallbox Live Studio** in the dashboard card picker. A single modern EVCC loadpoint is discovered automatically; otherwise select its charging-mode entity in the English card setup. Related EVCC entities are inferred from the same loadpoint prefix; all can be manually overridden. Configure exact EVCC vehicle IDs and private vehicle images in the card editor (two vehicles), or add any number via YAML. EV Analytics vehicles with matching EVCC select entity and value are also discovered. Images use native Home Assistant media upload or a local path, never remote URLs. There are no personal entity IDs, pictures, addresses or credentials in the integration.
+
+Example (replace these illustrative IDs and image paths, not real data):
+
+```yaml
+type: custom:ev-wallbox-studio
+mode_entity: select.evcc_example_charger_mode
+charger_label: My EVSE
+hide_when_idle: true
+vehicles:
+  "db:1":
+    name: My EV
+    image: /local/my-ev.png
+  "db:2":
+    name: My PHEV
+    image: /local/my-phev.png
+visibility:
+  - condition: or
+    conditions:
+      - condition: state
+        entity: binary_sensor.evcc_example_charger_connected
+        state: "on"
+      - condition: state
+        entity: binary_sensor.evcc_example_charger_charging
+        state: "on"
+```
+
+With `hide_when_idle: true`, the card hides when disconnected or the known charging target is reached without active charging. Native dashboard visibility also removes the card's slot when not connected. Leave it visible while configuring by unticking the option temporarily. Charging history and energy-flow diagrams are not included. Missing or older session measurements display as unknown; metered EVCC costs are not estimated or re-priced. Device control and planning require the existing HA EVCC integration and its service permissions; no second integration or API credentials are required.
+
 ### Vehicle Ultra (swipeable garage)
 
 **EV Analytics: Vehicle Ultra** is a legacy card retained for existing dashboards (`type: custom:ev-vehicle-ultra`). It is no longer listed in the card picker. It automatically discovers all configured EV Analytics vehicles and displays a vehicle switcher when there is more than one. Swipe horizontally, use the five tabs, or the page dots/arrows:
