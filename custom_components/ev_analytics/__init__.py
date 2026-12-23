@@ -22,7 +22,9 @@ from .tracker import Tracker, valid, reported_fuel_percent
 from . import cost_ledger
 from .range_learning import RangeLearner, outside_celsius, prior_consumption_reference
 from .polling import PollingController
-from .polling_policy import POLL_ENABLED, POLL_MODE
+from .polling_policy import POLL_ENABLED, POLL_MODE, POLL_LAYOUT
+from .sync_polling import SyncPollingController
+from .sync_policy import POLL_ACTIONS
 
 PLATFORMS = [Platform.SENSOR]
 CARD_URL = "/ev_analytics/ev-analytics-card.js"
@@ -44,7 +46,10 @@ class Runtime:
         if not self.learn:
             self.learner.reset_training_window()
         self.values = {}
-        self.poller = PollingController(self) if self.data.get(POLL_MODE) in POLL_ENABLED else None
+        self.poller = None
+        if self.data.get(POLL_MODE) in POLL_ENABLED:
+            self.poller = (SyncPollingController(self) if self.data.get(POLL_LAYOUT) == POLL_ACTIONS
+                           else PollingController(self))
         self.signal = f"{DOMAIN}_update_{entry.entry_id}"
 
     def state(self, name):
@@ -247,7 +252,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.16")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.17")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -392,6 +397,8 @@ async def async_setup_entry(hass, entry):
     entry.async_on_unload(async_track_state_change_event(hass, entries, runtime.refresh))
     entry.async_on_unload(async_track_time_interval(hass, runtime.refresh, timedelta(seconds=30)))
     if runtime.poller is not None:
+        if isinstance(runtime.poller, SyncPollingController):
+            await runtime.poller.prepare()
         runtime.poller.start()
     return True
 

@@ -221,7 +221,7 @@ Choose an optional **Outdoor temperature** entity (for example a shaded local we
 
 ## BYD smart polling with a phone Wi-Fi trigger
 
-Smart Polling is optional and disabled by default. **BYD Vehicle** uses separate telemetry and GPS controls; integrations with a single writable interval can use the single-interval mode below. It adjusts only the two selected BYD polling intervals and requests telemetry/GPS refreshes; it does not send lock, unlock, charging, or driving commands.
+Smart Polling is optional and disabled by default. **BYD Vehicle** uses separate telemetry and GPS controls; integrations with a single writable interval can use the single-interval mode below. It adjusts the selected BYD or single polling intervals, or optionally invokes explicitly configured sync-only buttons/scripts; smart polling itself does not send lock, unlock, charging, or driving commands.
 
 ### Set up built-in polling without YAML
 
@@ -246,7 +246,19 @@ The first phone to join and the last phone to leave trigger an immediate telemet
 
 Select **Single polling interval** if your vehicle integration exposes one writable **Number** entity for polling. Map that entity in the wizard; EV Analytics changes only that interval, not a separate GPS interval, and does not call any BYD-specific refresh actions. The standard values are identical: **60 seconds active, 300 seconds awaiting lock (if mapped), 14,400 seconds idle, 300 seconds maximum parking grace**. You can override each within the source's supported range. The wizard uses seconds; the controller also supports source numbers expressed in minutes or hours.
 
-The phone Wi-Fi signal is optional: for a vehicle without a suitable SSID sensor, leave both Wi-Fi fields blank and use vehicle readiness. Ford support is conditional on the integration exposing the writable polling number. Some Ford integrations push telemetry instead, for example [this FordPass integration](https://github.com/marq24/ha-fordpass); in that case, keep Smart Polling off and use the incoming states as-is.
+The phone Wi-Fi signal is optional: for a vehicle without a suitable SSID sensor, leave both Wi-Fi fields blank and use vehicle readiness. Ford support is conditional on the integration exposing the writable polling number. Some Ford integrations push telemetry instead, for example [this FordPass integration](https://github.com/marq24/ha-fordpass); in that case, keep Smart Polling off and use the incoming states as-is, or choose the optional push-first sync actions below.
+
+### Button / Script based polling (Ford and other push-based sources)
+
+Choose **Button / Script based polling (push-first)** in Smart Polling. This is separate from BYD and the single Number interval controls. Leave Smart Polling Off if your push data are already reliable. Select Preview first; it does not press any button or run any script.
+
+- **Local Sync** (optional): map a non-waking API/cache refresh button or a vehicle-specific sync-only HA script. While driving/ready (or phone connected), it runs at most once per active interval (60 s by default), only when a configured vehicle-data timestamp is stale or unavailable. Without a timestamp it may run at the selected interval while active. At a confirmed stop, it can perform one final local refresh during the short grace period, subject to the same interval.
+- **Remote Sync** (optional): map a different button/script that requests fresh data from the vehicle. A **source-provided vehicle-data timestamp sensor** (ISO 8601 with timezone) is required when mapping Remote Sync. Do not select a local poll time or a button press timestamp. After an observed drive ends, the controller waits for push updates (120 seconds by default); only if the timestamp is still known and older than the stop (with a 15-second reporting-lag allowance) can it make one remote attempt. Unknown timestamps, unknown readiness and active/unknown charging signals prevent a wake-up. A new drive or fresh data cancels the pending wake-up. Startup while parked never requests Remote Sync.
+- **Parked**: after the short post-drive window, wait for the vehicle's normal push data; no periodic remote or local sync in standby.
+- **Remote protection**: rolling 24-hour attempt budget, default 8, maximum 24; cooldown default 30 minutes, minimum 15 minutes. The budget is stored locally before dispatch so reload/restart or a timeout cannot immediately repeat requests. A failed attempt still consumes a slot. The budget covers only this EV Analytics entry, not manual actions or other automations. In [FordPass guidance](https://github.com/marq24/ha-fordpass/issues/278), the maintainer reports a 24/24h limit and warns that Remote Sync can drain the 12V battery. Never map Remote Sync as Local Sync or automate other vehicle commands through these fields.
+- **Control**: confirm only sync-only actions are mapped and disable duplicate external automations. The integration uses only button.press or script.turn_on on the selected entity. A script should target only the specified vehicle. Inspect the Smart polling profile diagnostic sensor for intended action, data age and remaining remote budget; no readback can guarantee actual vehicle refresh.
+
+Ford users may map FordPass's **Poll API** (local refresh) and **Request Update** (remote refresh); available entities depend on the source integration and installed version. FordPass **Last Refresh** is backed by the source updateTime in the current upstream implementation and may be a suitable freshness sensor; verify it reflects vehicle data in your installation. If there is no trustworthy vehicle-data timestamp, keep Remote Sync unconfigured. See [FordPass documentation](https://github.com/marq24/ha-fordpass#services). No automatic charging, lock or ignition actions are part of smart polling. This approach also works for another source with a button or sync-only HA script.
 
 ### Adapting smart polling to other EVs
 

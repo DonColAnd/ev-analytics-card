@@ -10,6 +10,9 @@ from .const import (
 from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
 from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
+from .sync_polling import valid_sync_action
+from .sync_policy import (POLL_ACTIONS, POLL_LOCAL_ACTION, POLL_REMOTE_ACTION, POLL_FRESHNESS,
+    POLL_REMOTE_DELAY, POLL_REMOTE_BUDGET, POLL_REMOTE_COOLDOWN, POLL_ACTION_CONFIRM)
 from .polling_policy import (
     POLL_ENABLED, POLL_EXCLUSIVE, POLL_FAST, POLL_GPS, POLL_IDLE, POLL_LOCK,
     POLL_LOCK_STATE, POLL_MODE, POLL_PHONES, POLL_SSID, POLL_TAIL, POLL_TELEMETRY,
@@ -60,7 +63,8 @@ OPTIONAL = {
     vol.Optional(EVCC_SESSION_COST): entity("sensor"),
     vol.Optional(EVCC_SESSION_RATE): entity("sensor"),
     vol.Required(POLL_MODE, default="off"): select(("off", "Off"), ("preview", "Preview only (no vehicle calls)"), ("control", "Control polling")),
-    vol.Required(POLL_LAYOUT, default="byd"): select(("byd", "BYD: separate telemetry and GPS"), ("single", "Single polling interval")),
+    vol.Required(POLL_LAYOUT, default="byd"): select(("byd", "BYD: separate telemetry and GPS"), ("single", "Single polling interval"),
+        (POLL_ACTIONS, "Button / Script based polling (push-first)")),
 }
 CALIBRATION = {
     vol.Required(CAPACITY, default=74.8): numeric(1, 200, 0.1, "kWh"),
@@ -185,7 +189,58 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self._draft[POLL_MODE] = "off"
         return await self._after_optional()
 
+    async def async_step_sync_polling(self, user_input=None):
+        controlling = self._draft[POLL_MODE] == "control"
+        schema = {
+            vol.Optional(POLL_LOCAL_ACTION): entity("button", "script"),
+            vol.Optional(POLL_REMOTE_ACTION): entity("button", "script"),
+            vol.Optional(POLL_FRESHNESS): entity("sensor"),
+            vol.Optional(POLL_PHONES): entity_multiple("sensor"),
+            vol.Optional(POLL_SSID): selector.TextSelector(),
+            vol.Required(POLL_FAST, default=60): numeric(60, 900, 1, "s"),
+            vol.Required(POLL_REMOTE_DELAY, default=120): numeric(60, 300, 1, "s"),
+            vol.Required(POLL_REMOTE_COOLDOWN, default=1800): numeric(900, 86400, 1, "s"),
+            vol.Required(POLL_REMOTE_BUDGET, default=8): numeric(1, 24, 1, "requests/24h"),
+        }
+        if controlling:
+            schema[vol.Required(POLL_ACTION_CONFIRM, default=False)] = selector.BooleanSelector()
+        if user_input is None:
+            return self._form("sync_polling", schema)
+        chosen = dict(user_input)
+        chosen[POLL_SSID] = chosen.get(POLL_SSID, "").strip()
+        chosen[POLL_PHONES] = list(dict.fromkeys(chosen.get(POLL_PHONES, [])))
+        if bool(chosen[POLL_SSID]) != bool(chosen[POLL_PHONES]):
+            return self._form("sync_polling", schema, {"base": "wifi_pair"}, user_input)
+        local, remote = chosen.get(POLL_LOCAL_ACTION), chosen.get(POLL_REMOTE_ACTION)
+        if not (local or remote):
+            return self._form("sync_polling", schema, {"base": "sync_action_required"}, user_input)
+        if local and local == remote:
+            return self._form("sync_polling", schema, {POLL_REMOTE_ACTION: "different_sync_actions"}, user_input)
+        if remote and not chosen.get(POLL_FRESHNESS):
+            return self._form("sync_polling", schema, {POLL_FRESHNESS: "sync_timestamp_required"}, user_input)
+        for key in (POLL_FAST, POLL_REMOTE_DELAY, POLL_REMOTE_COOLDOWN, POLL_REMOTE_BUDGET):
+            if int(chosen[key]) != chosen[key]:
+                return self._form("sync_polling", schema, {key: "whole_seconds"}, user_input)
+        if controlling and not chosen.pop(POLL_ACTION_CONFIRM, False):
+            return self._form("sync_polling", schema, {POLL_ACTION_CONFIRM: "confirm_sync_only"}, user_input)
+        merged = {**self._draft, **chosen}
+        for key in (POLL_LOCAL_ACTION, POLL_REMOTE_ACTION):
+            if chosen.get(key) and not valid_sync_action(self.hass, merged, key):
+                return self._form("sync_polling", schema, {key: "invalid_sync_action"}, user_input)
+        targets = {v for v in (local, remote) if v}
+        if controlling and any(
+            e.data.get(POLL_MODE) == "control"
+            and targets.intersection({e.data.get(POLL_LOCAL_ACTION), e.data.get(POLL_REMOTE_ACTION)})
+            and (self.source != "reconfigure" or e.entry_id != self._existing.entry_id)
+            for e in self._async_current_entries()
+        ):
+            return self._form("sync_polling", schema, {"base": "duplicate_sync_actions"}, user_input)
+        self._draft.update(chosen)
+        return await self._after_optional()
+
     async def async_step_polling(self, user_input=None):
+        if self._draft[POLL_LAYOUT] == POLL_ACTIONS:
+            return await self.async_step_sync_polling(user_input)
         controlling = self._draft[POLL_MODE] == "control"
         layout = self._draft[POLL_LAYOUT]
         if layout == "byd":

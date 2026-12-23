@@ -195,6 +195,31 @@
           "charge_error": "Map a binary fault which is on when charging has failed.",
           "charge_complete": "Optional explicit completed state; do not map the charging signal here."
         }
+      },
+      "sync_polling": {
+        "title": "Button / Script based polling",
+        "description": "Push-first sync. Local Sync is optional during driving. Remote Sync is optional, only once after an observed stop if the vehicle-data timestamp is older than the stop. Never point Local Sync at an action that wakes the car. Preview never calls any action.",
+        "data": {
+          "poll_local_action": "Local Sync button or script (non-waking, optional)",
+          "poll_remote_action": "Remote Sync button or script (vehicle wake-up, optional)",
+          "poll_freshness": "Vehicle data timestamp sensor (required for Remote Sync)",
+          "poll_phones": "Phone Wi-Fi / SSID sensors (optional)",
+          "poll_ssid": "Exact name of the car Wi-Fi network",
+          "poll_fast": "Minimum Local Sync interval",
+          "poll_remote_delay": "Wait for pushed vehicle data after stopping",
+          "poll_remote_cooldown": "Minimum time between Remote Sync attempts",
+          "poll_remote_budget": "Maximum EV Analytics Remote Sync attempts per rolling 24h",
+          "poll_action_confirm": "I selected sync-only actions and disabled competing sync automations"
+        },
+        "data_description": {
+          "poll_local_action": "Use only a local/cloud-cache refresh that does not wake the vehicle. During driving, call at most once per active interval when data is stale or no timestamp is available.",
+          "poll_remote_action": "May wake the vehicle and drain its 12V battery. Never runs periodically while parked. No retry on failure; one attempt maximum per observed drive stop.",
+          "poll_freshness": "Select a source-provided, timezone-aware timestamp of actual vehicle data, not a local poll time or button last-pressed time. Unknown timestamps never trigger Remote Sync.",
+          "poll_remote_delay": "Wait for natural push data before considering a single remote request. Default 120 seconds.",
+          "poll_remote_cooldown": "Default 1,800 seconds; minimum 900 seconds.",
+          "poll_remote_budget": "Default 8, maximum 24. Counts this integration's automated attempts including failures. Other integrations and manual requests are not included.",
+          "poll_action_confirm": "Control uses button.press or script.turn_on on the selected entity only. Scripts must only synchronize the selected vehicle; no lock, charge, start or other commands."
+        }
       }
     },
     "error": {
@@ -214,7 +239,13 @@
       "invalid_uploaded_image": "Choose an image uploaded through Home Assistant.",
       "invalid_local_image": "Use a /local/ image path without parent-directory segments.",
       "meter_identity": "Select the EVCC charging and exact vehicle mapping before assigning a shared meter.",
-      "unlocked_interval": "Unlocked polling must be at least the active interval and shorter than standby."
+      "unlocked_interval": "Unlocked polling must be at least the active interval and shorter than standby.",
+      "sync_action_required": "Choose at least one Local or Remote Sync action.",
+      "different_sync_actions": "Choose different Local and Remote Sync actions.",
+      "sync_timestamp_required": "Remote Sync requires a vehicle-data timestamp sensor.",
+      "confirm_sync_only": "Confirm that these actions only synchronize the selected vehicle and other sync automations are disabled.",
+      "invalid_sync_action": "Choose an enabled sync button from the same vehicle or an explicitly vehicle-specific script.",
+      "duplicate_sync_actions": "Another EV Analytics vehicle already controls one of these sync actions."
     },
     "abort": {
       "reconfigure_successful": "Vehicle setup updated."

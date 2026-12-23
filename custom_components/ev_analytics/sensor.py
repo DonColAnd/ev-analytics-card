@@ -164,7 +164,8 @@ class EVSensor(SensorEntity):
             if self.key=="ledger_last_charge_cost":
                 attrs["cost_source"]=v.get("ledger_last_charge_source")
         if self.key == "polling_profile":
-            for k in ("poll_target_telemetry", "poll_target_gps", "poll_phone_connected", "poll_lock_confirmed"):
+            for k in ("poll_target_telemetry", "poll_target_gps", "poll_phone_connected", "poll_lock_confirmed",
+                      "poll_sync_action", "poll_vehicle_data_age", "poll_remote_remaining", "poll_remote_cooldown"):
                 attrs[k] = v.get(k)
         if self.key in ("trip_energy", "driving_energy"):
             attrs["estimate_method"] = "battery_percentage_delta"
