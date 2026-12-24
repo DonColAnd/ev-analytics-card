@@ -17,6 +17,59 @@ class TestLearning(unittest.TestCase):
         learner.pending={"km":km,"soc":drop,"temp":temp,"until":10}
         learner._accept_pending()
 
+    def test_soc_grid_and_adaptive_short_trip_estimate(self):
+        now=1800000000
+        # Five raw, whole-percent measurements totaling 50 km and 7.48 kWh.
+        m=model.RangeLearner(trips=[{"end":now-60*(6-i),"km":10,"kwh":1.496,
+                                    "start_soc":90-2*i,"end_soc":88-2*i} for i in range(5)])
+        m.observe_soc_resolution(96)
+        m.observe_soc_resolution(95)
+        self.assertEqual(m.soc_resolution,1)
+        display=m.trip_display_estimate(1,9,now,74.8)
+        self.assertTrue(display["low_soc_resolution"])
+        self.assertAlmostEqual(display["estimated_consumption"],14.96)
+        self.assertAlmostEqual(display["estimated_energy"],1.346,places=3)
+        self.assertEqual(m.trip_display_estimate(5,30,now,74.8),{"low_soc_resolution":False})
+        m.observe_soc_resolution(94.9)
+        self.assertEqual(m.soc_resolution,.1)
+        self.assertEqual(m.trip_display_estimate(1,9,now,74.8),{"low_soc_resolution":False})
+        restored=model.RangeLearner.from_store(asdict(m))
+        self.assertEqual(restored.soc_resolution,.1)
+
+    def test_whole_percent_range_requires_larger_drop(self):
+        m=model.RangeLearner()
+        m.observe_soc_resolution(90)
+        self.accept(m,25,5,5)
+        self.assertEqual(m.samples,[])
+        self.assertIsNone(m.qualified_charge_range(977,95,947,100))
+        self.assertEqual(m.qualified_charge_range(987,90,947,100),400)
+        self.assertIsNone(m.qualified_charge_range(987,None,947,100))
+        self.accept(m,25,5,5)
+        self.assertEqual(m.samples,[{"km":50,"soc":10,"temp":5}])
+        # Do not let old lower-confidence samples qualify as learned history.
+        m.samples += [{"km":25,"soc":5,"temp":5}]*2
+        self.assertIsNone(m.estimate(5,304)[0])
+        m.observe_soc_resolution(89.9)
+        self.assertIsNotNone(m.estimate(5,304)[0])
+
+    def test_coarse_aggregate_uses_zero_drop_distance_and_raw_energy(self):
+        now=1800000000
+        trips=[{"end":now-4,"km":10,"kwh":None,"start_soc":98,"end_soc":98},
+               {"end":now-3,"km":20,"kwh":2.992,"start_soc":98,"end_soc":94},
+               {"end":now-2,"km":20,"kwh":3.74,"start_soc":94,"end_soc":89}]
+        m=model.RangeLearner(trips=trips)
+        m.observe_soc_resolution(90)
+        r=m.trip_display_estimate(1,9,now,74.8)
+        self.assertEqual(r["reference_km"],50)
+        self.assertAlmostEqual(r["reference_consumption"],13.46,places=2)
+        self.assertIsNone(m.aggregate_range(now,74.8)) # 556 km exceeds validated bounds
+        self.assertIsNone(trips[0]["kwh"]) # no history rewriting
+        m.trips.append({"end":now-1,"km":25,"kwh":5.984,"start_soc":89,"end_soc":81})
+        self.assertAlmostEqual(m.aggregate_range(now,74.8),441.2,delta=1)
+        # Missing measurements are not interpreted as zero.
+        m.trips.append({"end":now-.5,"km":9,"kwh":None})
+        self.assertNotIn("estimated_consumption",m.trip_display_estimate(1,9,now,74.8))
+
     def test_temperature_and_missing(self):
         for v,u in [("unavailable","°C"),("1",""),("nan","°C"),("70","°C"),("unknown","°C")]:
             self.assertIsNone(model.outside_celsius(v,u))

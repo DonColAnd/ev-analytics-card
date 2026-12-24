@@ -1,6 +1,6 @@
 """Learn a bounded range estimate from non-overlapping driving samples."""
 from dataclasses import dataclass, field, fields
-from math import isfinite
+from math import gcd, isfinite
 
 MIN_KM = 20
 MIN_DROP = 5
@@ -29,9 +29,9 @@ def outside_celsius(value, unit):
     return n if -60 <= n <= 65 else None
 
 
-def prior_consumption_reference(trips, cutoff, capacity, excluded_id=None):
+def prior_consumption_reference(trips, cutoff, capacity, excluded_id=None, *, include_zero=False, target_km=50, target_drop=5):
     """Distance-weighted orientation only, from whole earlier recorded trips.
-    Target 50 km, require at least three trips, 30 km and 5 SOC points of
+    Default target 50 km, require at least three trips, 30 km and 5 SOC points of
     estimated battery energy. Never substitute this for the actual trip.
     Stop at a missing/invalid observation rather than silently skipping gaps.
     """
@@ -47,7 +47,11 @@ def prior_consumption_reference(trips, cutoff, capacity, excluded_id=None):
     count=0
     for r in prior:
         d,e=r.get("km"),r.get("kwh")
-        if not num(d,.1) or not num(e,.001) or d>500 or e>capacity:
+        # A recorded zero-percent drop is a valid coarse observation, not
+        # a missing reading. Include its distance, but never invent energy.
+        if include_zero and e is None and num(r.get("start_soc")) and r.get("start_soc")==r.get("end_soc"):
+            e=0.0
+        if not num(d,.1) or not num(e,0 if include_zero else .001) or d>500 or e>capacity:
             break
         # Reject obvious invalid samples, but allow coarse individual values.
         if 100*e/d>150:
@@ -55,7 +59,7 @@ def prior_consumption_reference(trips, cutoff, capacity, excluded_id=None):
         km+=d
         energy+=e
         count+=1
-        if km>=50 and count>=3 and energy>=capacity*.05:
+        if km>=target_km and count>=3 and energy>=capacity*target_drop/100:
             break
     if count<3 or km<30 or energy<capacity*.05:
         return {}
@@ -68,6 +72,7 @@ def prior_consumption_reference(trips, cutoff, capacity, excluded_id=None):
 
 @dataclass
 class RangeLearner:
+    soc_grid_milli: int | None = None
     samples: list = field(default_factory=list)
     trips: list = field(default_factory=list)
     pending: dict | None = None
@@ -91,6 +96,11 @@ class RangeLearner:
                     rid+=1
                 trip["record_id"]=rid
             used.add(rid)
+        # Reconstruct evidence from pre-upgrade records. A fractional value
+        # must immediately defeat the assumption of a whole-percent sensor.
+        for trip in obj.trips:
+            obj.observe_soc_resolution(trip.get("start_soc"))
+            obj.observe_soc_resolution(trip.get("end_soc"))
         if not keep_temperature:
             obj.samples = [{**s, "temp": None} for s in obj.samples]
             if obj.pending is not None:
@@ -98,6 +108,69 @@ class RangeLearner:
             obj.bucket_temp_km = obj.bucket_temp_sum = 0.0
             obj.trip_temp_km = obj.trip_temp_sum = 0.0
         return obj
+
+    def observe_soc_resolution(self, soc):
+        """Infer the finest observed percent grid, persisted per SOC source.
+
+        Use milli-percent to avoid binary float artifacts. An integer-only
+        stream is provisionally coarse; finer evidence always wins.
+        """
+        if not isinstance(soc,(float,int)) or isinstance(soc,bool) or not isfinite(soc) or not 0<=soc<=100:
+            return
+        milli=round(soc*1000)
+        self.soc_grid_milli=gcd(self.soc_grid_milli or 1000,milli)
+
+    @property
+    def soc_resolution(self):
+        return self.soc_grid_milli/1000 if self.soc_grid_milli else None
+
+    @property
+    def coarse_soc(self):
+        return self.soc_resolution is not None and self.soc_resolution>=.5
+
+    @property
+    def minimum_training_drop(self):
+        return max(MIN_DROP,10*(self.soc_resolution or 0)) if self.coarse_soc else MIN_DROP
+
+    @property
+    def training_samples(self):
+        return [s for s in self.samples if s["soc"]>=self.minimum_training_drop] if self.coarse_soc else self.samples
+
+    def uncertain_trip(self, drop, km):
+        # Quantization uncertainty is up to one step across both endpoints.
+        return (self.coarse_soc and isinstance(drop,(float,int)) and isfinite(drop)
+                and drop>=0 and drop < 5*self.soc_resolution
+                and isinstance(km,(float,int)) and isfinite(km) and km>0)
+
+    def trip_display_estimate(self, drop, km, cutoff, capacity, excluded_id=None):
+        """Presentation only. Earlier data never overwrites the trip ledger."""
+        if not self.uncertain_trip(drop,km):
+            return {"low_soc_resolution":False}
+        ref=prior_consumption_reference(self.trips,cutoff,capacity,excluded_id,include_zero=True)
+        return {"low_soc_resolution":True, "soc_resolution":self.soc_resolution,
+                **ref, **({"estimated_consumption":ref["reference_consumption"],
+                          "estimated_energy":round(km*ref["reference_consumption"]/100,3)}
+                         if ref else {})}
+
+    def qualified_charge_range(self, km, soc, ref_km, ref_soc):
+        """Requalify a charge reference; old cached estimates can be coarse."""
+        def numeric(value,lo=0,hi=float("inf")):
+            return isinstance(value,(int,float)) and not isinstance(value,bool) and isfinite(value) and lo<=value<=hi
+        if not (numeric(km) and numeric(soc,0,100) and numeric(ref_km) and numeric(ref_soc,0,100)):
+            return None
+        drop,distance=ref_soc-soc,km-ref_km
+        if drop<self.minimum_training_drop or distance<MIN_KM:
+            return None
+        candidate=100*distance/drop
+        return round(candidate,1) if 150<=candidate<=500 else None
+
+    def aggregate_range(self, now, capacity):
+        """Provisional distance-weighted reference for coarse SOC only."""
+        ref=prior_consumption_reference(self.trips,now,capacity,include_zero=True,target_km=100,target_drop=self.minimum_training_drop)
+        rate=ref.get("reference_consumption")
+        if rate and 150<=100*capacity/rate<=500:
+            return round(100*capacity/rate,1)
+        return None
 
     def reset_training_window(self):
         """Keep trip log and trained history when the range model is turned off."""
@@ -189,7 +262,7 @@ class RangeLearner:
         if temp is not None:
             self.bucket_temp_km += km
             self.bucket_temp_sum += temp * km
-        if self.bucket_km < MIN_KM or self.bucket_drop < MIN_DROP:
+        if self.bucket_km < MIN_KM or self.bucket_drop < self.minimum_training_drop:
             if self.bucket_km > 300:
                 self.bucket_km = self.bucket_drop = self.bucket_temp_km = self.bucket_temp_sum = 0.0
             return
@@ -220,11 +293,12 @@ class RangeLearner:
 
     def estimate(self, temperature, baseline=None):
         """Return full-range km, method, and count of comparable temperature samples."""
-        provisional = len(self.samples) == 2 and isinstance(baseline,(int,float)) and isfinite(baseline) and 150<=baseline<=500
-        if len(self.samples) < MIN_SAMPLES and not provisional:
+        samples=self.training_samples
+        provisional = len(samples) == 2 and isinstance(baseline,(int,float)) and isfinite(baseline) and 150<=baseline<=500
+        if len(samples) < MIN_SAMPLES and not provisional:
             return None, None, 0
-        weights = [min(s["km"],100) * 0.96**i for i,s in enumerate(reversed(self.samples))]
-        weighted = list(zip(reversed(self.samples), weights, strict=True))
+        weights = [min(s["km"],100) * 0.96**i for i,s in enumerate(reversed(samples))]
+        weighted = list(zip(reversed(samples), weights, strict=True))
         global_rate = sum((s["soc"]/s["km"])*w for s,w in weighted) / sum(weights)
         # Two independent >=20 km / >=5-point samples already contain useful
         # evidence, but are not enough for full confidence. Blend rates (not

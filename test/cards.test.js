@@ -875,3 +875,18 @@ test("Studio prompts before repairing the latest same-session EVCC records and l
  const confirm=flatten(card.details.panel).find(n=>n.textContent==="Confirm same physical charge");assert.ok(confirm);
  await confirm.listeners.click();assert.deepEqual(request,{domain:"ev_analytics",service:"merge_evcc_charge",data:{entry_id:"A",older_record_id:100,newer_record_id:200,confirmed_same_session:true}});
 });
+
+test("Studio shows adaptive consumption as modeled, raw SOC remains visible",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"BYD",...attrs}});
+ const now=Math.floor(Date.now()/1000);
+ const ref={reference_consumption:16.46,reference_km:50,reference_trips:6,estimated_consumption:16.46,low_soc_resolution:true};
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{
+ "sensor.a":mk("soc",95,"%"),"sensor.r":mk("range",420,"km",{range_basis:"coarse_aggregate",full_range:442}),
+ "sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,...ref}],display_trip:{phase:"complete",km:9,min:17,consumption:8.31,estimated_trip_cost:.32,estimated_trip_cost_per_100km:3.56,estimated_trip_currency:"EUR",estimated_trip_cost_basis:"partial_mix",...ref}})}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ assert.match(text(card.idleInfo),/Verbrauch geschätzt.*16,5/);
+ assert.match(text(card.idleInfo),/SOC-Rohschätzung.*8,3/);
+ assert.match(text(card.idleInfo),/7,05/);assert.match(text(card.idleInfo),/Rohkosten.*3,56/);
+ card.showSection("insights");
+ assert.match(text(card.details.panel),/Vorläufige Reichweite/);
+});

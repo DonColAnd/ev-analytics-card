@@ -20,7 +20,7 @@ from .const import (
 from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
 from .tracker import Tracker, valid, reported_fuel_percent
 from . import cost_ledger
-from .range_learning import RangeLearner, outside_celsius, prior_consumption_reference
+from .range_learning import RangeLearner, outside_celsius
 from .polling import PollingController
 from .polling_policy import POLL_ENABLED, POLL_MODE, POLL_LAYOUT
 from .sync_polling import SyncPollingController
@@ -157,6 +157,8 @@ class Runtime:
         before = asdict(self.tracker)
         before_learning = asdict(self.learner)
         now = dt_util.utcnow().timestamp()
+        if self.electric_only:
+            self.learner.observe_soc_resolution(soc)
         temp_state = self.state(OUTDOOR_TEMP)
         temperature = outside_celsius(temp_state.state, temp_state.attributes.get("unit_of_measurement")) if temp_state else None
         charging = self.switch(CHARGING)
@@ -189,20 +191,29 @@ class Runtime:
         self.learner.observe(before, self.tracker, now, km, soc, temperature,
                              charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
         reference = self.tracker.full_range
-        estimate, basis, matching = self.learner.estimate(temperature, reference or self.tracker.fallback_km) if self.learn else (None, None, 0)
-        full_range = estimate or reference or self.tracker.fallback_km
-        if values["range"] is not None and estimate is not None:
-            values["range"] = round(estimate * soc / 100)
+        aggregate = None
+        coarse = self.electric_only and self.learner.coarse_soc
+        if coarse:
+            # Previously cached since-charge values may be based on only five
+            # whole-percent steps. Requalify from raw anchors instead.
+            reference = self.learner.qualified_charge_range(km,soc,self.tracker.ref_km,self.tracker.ref_soc)
+            if self.learn:
+                aggregate=self.learner.aggregate_range(now,self.tracker.capacity_kwh)
+        estimate, basis, matching = self.learner.estimate(temperature, aggregate or reference or self.tracker.fallback_km) if self.learn else (None, None, 0)
+        full_range = estimate or reference or aggregate or self.tracker.fallback_km
+        if not basis and coarse and reference is None and aggregate is not None:
+            basis="coarse_aggregate"
+        if values["range"] is not None and (estimate is not None or coarse):
+            values["range"] = round(full_range * soc / 100)
         odo_state, soc_state = self.state(ODOMETER), self.state(SOC)
         allocations=cost_ledger.trip_results(self.tracker.ledger)
         trips=[]
         for trip in self.learner.trips:
             a=allocations.get(trip.get("record_id"))
             rough=cost_ledger.estimate_trip_cost(a,trip.get("kwh"),trip.get("km"),trip.get("price_per_kwh"),trip.get("efficiency"),trip.get("currency"),self.tracker.ledger.get("currency"),trip.get("price_source")) if self.electric_only else {}
-            short_or_coarse=valid(trip.get("km"),0.1,15) or (
-                valid(trip.get("start_soc"),0,100) and valid(trip.get("end_soc"),0,100)
-                and 0<=trip["start_soc"]-trip["end_soc"]<=2)
-            comparison=prior_consumption_reference(self.learner.trips,trip.get("end"),self.tracker.capacity_kwh,trip.get("record_id")) if self.electric_only and short_or_coarse else {}
+            drop=(trip["start_soc"]-trip["end_soc"] if valid(trip.get("start_soc"),0,100)
+                  and valid(trip.get("end_soc"),0,100) else None)
+            comparison=self.learner.trip_display_estimate(drop,trip.get("km"),trip.get("end"),self.tracker.capacity_kwh,trip.get("record_id")) if self.electric_only else {}
             trips.append({**trip, **rough, **comparison, **({"allocated_cost":round(a["cost"],2) if a["cost"] is not None else None,
                                       "allocated_cost_per_km":round(a["cost_per_km"],4) if a["cost_per_km"] is not None else None,
                                       "allocated_coverage":round(a["coverage"]*100,1) if a["coverage"] is not None else None,
@@ -212,10 +223,14 @@ class Runtime:
             latest=next((trip for trip in trips if trip.get("record_id")==self.tracker.last_trip_id),None)
             if latest:
                 display.update({k:v for k,v in latest.items() if k.startswith("estimated_trip_")})
-        if display and self.electric_only and (valid(display.get("km"),.1,15) or display.get("low_soc_resolution")):
+        if display and self.electric_only:
             completed=display.get("phase")=="complete"
             cutoff=self.tracker.last_trip_end if completed else self.tracker.trip_start_at
-            comparison=prior_consumption_reference(self.learner.trips,cutoff,self.tracker.capacity_kwh,self.tracker.last_trip_id if completed else None)
+            endpoint=self.tracker.trip_stop_soc if self.tracker.off_since is not None else soc
+            drop=self.tracker.last_trip_soc_drop if completed else (
+                self.tracker.trip_start_soc-endpoint if not self.tracker.charged_in_trip
+                and valid(self.tracker.trip_start_soc,0,100) and valid(endpoint,0,100) else None)
+            comparison=self.learner.trip_display_estimate(drop,display.get("km"),cutoff,self.tracker.capacity_kwh,self.tracker.last_trip_id if completed else None)
             display.update(comparison)
         # Reuse the ledger tariff priority, without altering persisted records.
         values["charges"] = [{**r, "analytics_cost": cost_ledger.charge_value(r)[0]} for r in values["charges"]]
@@ -223,9 +238,10 @@ class Runtime:
                       odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
                       soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
                       vehicle=self.vehicle_type, soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
-                      full_range=full_range, expected_consumption=round(100*self.tracker.capacity_kwh/full_range,2), uses_fallback=estimate is None and reference is None,
+                      full_range=full_range, expected_consumption=round(100*self.tracker.capacity_kwh/full_range,2), uses_fallback=estimate is None and reference is None and aggregate is None,
                       range_basis=basis or ("since_charge" if reference else "starting_value"),
-                      last_charge_full_range=reference, learned_ranges=len(self.learner.samples),
+                      soc_resolution=self.learner.soc_resolution if self.electric_only else None,
+                      last_charge_full_range=reference, learned_ranges=len(self.learner.training_samples),
                       comparable_temperature_samples=matching, outside_temperature_c=temperature,
                       charge_reference_km=self.tracker.ref_km, charge_reference_soc=self.tracker.ref_soc)
         if not self.electric_only:
@@ -252,7 +268,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.17")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.18")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

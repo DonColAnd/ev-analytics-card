@@ -277,3 +277,30 @@ Run `python3 -m unittest discover -s test -p 'test_*.py'` and `npm test` (Node 2
 **Alpha 14:** When a trip lacks a fully priced battery mix, Studio displays an explicitly marked approximation from its saved replacement tariff (manual or configured at the time), or extrapolates the known fraction of the battery mix at that trip. No current price is applied to old trips automatically, no unknown energy is treated as free, and these estimates never change the actual allocation ledger. The statistics card shows a separately labeled approximate average when such values are included.
 
 **Alpha 15:** Short or low-SOC-resolution BEV trips show a separate prior-driving consumption reference. It combines whole completed trips from the preceding 30 days, targeting 50 km, requiring at least 3 trips, 30 km and energy equivalent to five battery percentage points. Future trips and the current trip are excluded. This is a distance-weighted orientation, never replacement trip energy, range training or cost allocation.
+
+
+### Adaptive SOC resolution (Alpha 18)
+
+EV Analytics learns the finest observed SOC grid per configured battery
+sensor (e.g. whole percentages versus tenths). Before fractional readings
+are observed, whole-percent values are treated as provisionally coarse.
+A subsequent finer reading immediately disables the coarse-grid fallback.
+For coarse grids, a trip with fewer than five reported SOC steps has high
+relative uncertainty. Where enough earlier trip energy/distance is
+available, the overview displays a distance-weighted estimated consumption
+instead of the individual raw SOC ratio; the raw ratio remains visible.
+Zero-drop trips with known equal endpoints contribute distance to the
+reference, not invented energy. Missing endpoints interrupt the reference.
+The estimated cost may reuse the price basis from that trip, scaled by the
+modeled consumption; raw trip and cost history are not rewritten.
+
+For range learning, coarse grids require at least ten SOC steps (and at
+least five percentage points) in an independent training sample. Prior
+samples below this threshold are not used in the learned model. A provisional
+range pools earlier trips, aiming for 100 km and ten SOC steps, when enough
+data is available and the result is in the existing plausible range limits.
+The lower confidence estimate is labeled; fine SOC sources keep their
+existing behavior. No synthetic observations are used to train the model.
+SOC updates after trip finalization cannot reliably be distinguished from
+stationary auxiliary load without a vehicle-side observation timestamp;
+they are not retroactively charged to a completed trip.

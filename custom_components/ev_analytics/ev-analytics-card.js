@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.17";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.17";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.18";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.18";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -121,6 +121,7 @@ const RANGE_BASIS = {
   learned_temperature: "Your driving history at similar temperatures",
   learned: "Your driving history",
   learning_provisional: "Provisional estimate from two learning samples and the previous baseline",
+  coarse_aggregate: "Provisional range from aggregated trips",
   since_charge: "Consumption since the last recognised charge",
   starting_value: "Configured starting value (not learned yet)",
 };
@@ -140,7 +141,7 @@ export function readTripHistory(hass, entity) {
       kwh: kwh !== null && kwh > 0 ? kwh : null,
       temp: temp !== null && temp >= -60 && temp <= 65 ? temp : null,
       allocatedCost:numberOf(trip?.allocated_cost), allocatedPerKm:numberOf(trip?.allocated_cost_per_km), allocatedCoverage:numberOf(trip?.allocated_coverage), allocatedCurrency:typeof trip?.allocated_currency==="string"?trip.allocated_currency:null,
-      referenceConsumption:numberOf(trip?.reference_consumption), referenceKm:numberOf(trip?.reference_km), referenceTrips:numberOf(trip?.reference_trips),
+      estimatedConsumption:numberOf(trip?.estimated_consumption),lowResolution:typeof trip?.low_soc_resolution==="boolean"?trip.low_soc_resolution:null,referenceConsumption:numberOf(trip?.reference_consumption), referenceKm:numberOf(trip?.reference_km), referenceTrips:numberOf(trip?.reference_trips),
       estimatedCost:numberOf(trip?.estimated_trip_cost), estimatedRate:numberOf(trip?.estimated_trip_cost_per_100km), estimatedCurrency:trip?.estimated_trip_currency, estimatedBasis:trip?.estimated_trip_cost_basis, estimatedCoverage:numberOf(trip?.estimated_trip_price_coverage),
       cost: numberOf(trip?.cost), price: numberOf(trip?.price_per_kwh), priceSource: trip?.price_source, currency: typeof trip?.currency==="string" ? trip.currency : null,
     };

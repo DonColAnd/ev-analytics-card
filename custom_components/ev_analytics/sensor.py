@@ -147,7 +147,7 @@ class EVSensor(SensorEntity):
             attrs["ev_analytics_images"] = images
         if self.key == "range":
             for k in ("full_range", "uses_fallback", "factory_range", "charge_reference_km", "charge_reference_soc",
-                      "range_basis", "last_charge_full_range", "learned_ranges",
+                      "range_basis", "last_charge_full_range", "learned_ranges", "soc_resolution",
                       "comparable_temperature_samples", "outside_temperature_c", "odometer_updated", "soc_updated",
                       "charge_reference_source", "charge_reference_at"):
                 attrs[k] = v.get(k)
