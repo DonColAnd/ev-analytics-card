@@ -7,7 +7,7 @@ const position=(value,fallback)=>{
 const safeEntity=v=>typeof v==="string"&&/^(sensor|binary_sensor|switch|lock|cover|button|climate|select|number|light|input_boolean|input_number|input_select)\.[a-z0-9_]+$/.test(v);
 const safeIcon=v=>typeof v==="string"&&/^mdi:[a-z0-9-]+$/.test(v)?v:"mdi:information-outline";
 
-export const GLOBAL_STUDIO_FIELDS=["vehicle","image_scale","image_offset","interior_scale","interior_offset","animation_speed","normal_color","active_color","pv_color","accent_color","hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_controls","hide_charging_info","hide_range_explanation"];
+export const GLOBAL_STUDIO_FIELDS=["vehicle","image_scale","image_offset","interior_scale","interior_offset","animation_speed","normal_color","active_color","pv_color","accent_color","hide_temperatures","hide_location","map_history_hours","hide_odometer","hide_analytics","hide_controls","hide_charging_info","hide_range_explanation"];
 export function studioSettings(config,group){
   // Top-level entity/image/marker settings belong only to a single vehicle.
   // Never reuse another vehicle's control when this group has no mapped entity.

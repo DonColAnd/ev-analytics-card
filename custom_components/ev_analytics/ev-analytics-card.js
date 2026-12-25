@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.18";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.18";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.19";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.19";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -557,6 +557,7 @@ export function validateUltra(config) {
     if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("Expected a vehicle configuration");
     const result = {...v};
     if (v.name !== undefined && typeof v.name !== "string") throw new Error("Name must be text");
+    if(v.map_history_hours!==undefined) validateMapHours(v.map_history_hours);
     for (const key of [...ULTRA_KEYS,...(allowVehicle ? ["vehicle"] : [])]) {
       if (v[key] && (typeof v[key] !== "string" || !(key === "vehicle" ? entityPattern : key === "location" ? locationPattern : ultraPattern).test(v[key]))) {
         throw new Error(key + " must be an entity ID");
@@ -634,11 +635,93 @@ export function locationAvailable(hass,entity){
   const lat=numberOf(state.attributes?.latitude), lon=numberOf(state.attributes?.longitude);
   return lat!==null&&lon!==null&&Math.abs(lat)<=90&&Math.abs(lon)<=180;
 }
-export function locationMapConfig(entity){
-  if(typeof entity!=="string"||!/^(device_tracker|sensor)\.[a-z0-9_]+$/.test(entity))throw new Error("Select a vehicle GPS tracker or sensor with coordinates");
-  return {type:"map",entities:[{entity,label_mode:"icon"}],aspect_ratio:"4:5",default_zoom:15,
-    theme_mode:"auto",hours_to_show:0,show_all:false,fit_zones:false,auto_fit:true};
+export const DEFAULT_MAP_HOURS=8;
+export function validateMapHours(hours=DEFAULT_MAP_HOURS){
+  if(!Number.isInteger(hours)||hours<0||hours>168)throw new Error("Map history must be a whole number from 0 to 168 hours");
+  return hours;
 }
+export function locationMapConfig(entity,hours=DEFAULT_MAP_HOURS){
+  if(typeof entity!=="string"||!locationPattern.test(entity))throw new Error("Select a vehicle GPS tracker or sensor with coordinates");
+  return {type:"map",entities:[{entity,label_mode:"icon"}],aspect_ratio:"4:3",default_zoom:15,
+    theme_mode:"auto",map_style:"muted",hours_to_show:validateMapHours(hours),show_all:false,fit_zones:false,auto_fit:true};
+}
+
+// A single native HA map, with per-vehicle in-memory period selection. No extra
+// GPS requests, service calls, or copy of coordinates in the integration store.
+export const LOCATION_CSS=`
+.location-block{display:grid;gap:10px;min-width:0}.location-block[hidden]{display:none!important}
+.location-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+.location-title{display:flex;align-items:center;gap:8px;font-size:1.04rem;font-weight:690;letter-spacing:-.02em;min-width:0}
+.location-title ha-icon{color:var(--accent);--mdc-icon-size:20px;flex:none}
+.location-period{display:flex;align-items:center;gap:5px;font-size:.73rem;color:var(--secondary-text-color);white-space:nowrap}
+.location-period select{font:inherit;font-weight:650;font-size:.83rem;color:var(--primary-text-color);background:var(--secondary-background-color,var(--card-background-color));border:1px solid var(--divider-color,rgba(127,127,127,.25));border-radius:999px;min-height:44px;padding:4px 10px;cursor:pointer;color-scheme:light dark}
+.location-period select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.location-map{min-width:0;overflow:hidden;border-radius:14px;isolation:isolate;--ha-card-border-width:0px;--ha-card-border-radius:14px;--ha-card-box-shadow:none;--ha-card-background:transparent;touch-action:auto}
+.location-map:empty{display:none}.location-map>*{display:block;width:100%;margin:0}
+.location-note{font-size:.72rem;line-height:1.45;color:var(--secondary-text-color);margin:0;overflow-wrap:anywhere}
+`;
+export class LocationMapView{
+  constructor(periods=new Map()){
+    this.periods=periods;this.root=elem("section",undefined,"location-block");
+    this.root.setAttribute("data-no-swipe","true");
+    const head=elem("div",undefined,"location-head"),title=elem("div",undefined,"location-title");
+    this.title=elem("span");title.append(icon("mdi:map-marker-outline"),this.title);
+    const label=elem("label",undefined,"location-period");this.label=elem("span");this.select=elem("select");
+    label.append(this.label,this.select);head.append(title,label);
+    this.slot=elem("div",undefined,"location-map");this.note=elem("p",undefined,"location-note");this.note.setAttribute("aria-live","polite");
+    this.root.append(head,this.slot,this.note);
+    this.select.addEventListener("change",()=>{
+      const hours=Number(this.select.value);if(!this.identity||!this.options.includes(hours))return;
+      this.periods.set(this.identity,hours);this.hours=hours;this.resetMap();this.refresh();
+    });
+    this.visible=true;
+  }
+  t(en,de){return String(this.hass?.locale?.language||this.hass?.language||"en").startsWith("de")?de:en;}
+  update(hass,vehicle,entity,configured=DEFAULT_MAP_HOURS){
+    this.hass=hass;this.entity=entity;
+    const identity=JSON.stringify([vehicle,entity]),lang=this.t("en","de"),hours=validateMapHours(configured);
+    const key=JSON.stringify([identity,lang,hours]);
+    if(this.key!==key){
+      this.key=key;this.identity=identity;this.hours=this.periods.get(identity)??hours;
+      this.options=[...new Set([0,1,2,4,8,12,24,48,72,168,hours,this.hours])].sort((a,b)=>a-b);
+      this.title.textContent=this.t("Location","Standort");this.label.textContent=this.t("History","Verlauf");
+      this.select.setAttribute("aria-label",this.t("Location history","Standortverlauf"));
+      this.select.replaceChildren(...this.options.map(n=>{const option=elem("option",n?`${n} h`:this.t("Now","Aktuell"));option.value=String(n);return option;}));
+      this.select.value=String(this.hours);this.resetMap();
+    }
+    this.refresh();
+  }
+  setVisible(visible){this.visible=visible;this.root.hidden=!visible;if(!visible)this.resetMap();else this.refresh();}
+  resetMap(){this.token=null;this.mapCard=null;this.mounting=false;this.failed=false;this.slot.replaceChildren();}
+  dispose(){this.visible=false;this.resetMap();}
+  status(){
+    const date=dateText(this.hass?.states?.[this.entity]?.last_updated,this.hass?.locale?.language||this.hass?.language,this.hass?.config?.time_zone);
+    const prefix=date?this.t("GPS entity updated: ","GPS-Entität aktualisiert: ")+date+" · ":"";
+    const note=this.hours?this.t("Recorded positions only; history may contain gaps.","Nur aufgezeichnete Positionen; der Verlauf kann Lücken enthalten."):this.t("Last reported position, not live GPS.","Zuletzt gemeldete Position, kein Live-GPS.");
+    const message=prefix+note;if(this.note.textContent!==message)this.note.textContent=message;
+  }
+  refresh(){
+    if(!this.visible||!this.key)return;
+    if(!this.entity||!locationAvailable(this.hass,this.entity)){
+      if(this.mapCard||this.mounting||this.failed)this.resetMap();this.select.disabled=true;
+      this.note.textContent=this.entity?this.t("No valid reported GPS position.","Keine gültige gemeldete GPS-Position."):this.t("Select a GPS entity in EV Analytics setup or the card editor.","GPS-Entität in EV Analytics oder im Karteneditor auswählen.");return;
+    }
+    this.select.disabled=false;
+    if(this.mapCard){this.mapCard.hass=this.hass;this.status();return;}
+    if(this.mounting||this.failed)return;
+    this.mounting=true;this.token={};this.note.textContent=this.t("Loading map…","Karte wird geladen…");
+    this.mount(this.token,this.entity,this.hours);
+  }
+  async mount(token,entity,hours){
+    try{
+      if(typeof window.loadCardHelpers!=="function")throw Error("Map helper unavailable");
+      const helper=await window.loadCardHelpers();if(token!==this.token)return;
+      const map=helper.createCardElement(locationMapConfig(entity,hours));
+      map.hass=this.hass;this.mapCard=map;this.slot.replaceChildren(map);this.mounting=false;this.status();
+    }catch{if(token===this.token){this.mounting=false;this.failed=true;this.note.textContent=this.t("Could not load the native Home Assistant map.","Home-Assistant-Karte konnte nicht geladen werden.");}}
+  }
+}
+
 
 export function swipeDirection(dx,dy) {
   return Math.abs(dx)>=45 && Math.abs(dx)>Math.abs(dy)*1.5 ? (dx<0?1:-1) : 0;
@@ -723,7 +806,7 @@ export function bindSwipe(surface, {onSwipe, onDrag=()=>{}, onReset=()=>{}, onSe
 
 
 const ultraCSS = [
-  ":host{display:block;color:var(--primary-text-color,#202124);--accent:var(--primary-color,#1689b9)}",
+  ":host{display:block;min-width:0;color:var(--primary-text-color,#202124);--accent:var(--primary-color,#1689b9)}",
   "*{box-sizing:border-box}ha-card{overflow:hidden;background:var(--ha-card-background,var(--card-background-color,#fff))}",
   ".shell{padding:16px;display:grid;gap:12px;min-width:0}.section-label{font-size:.67rem;letter-spacing:.14em;text-transform:uppercase;color:var(--secondary-text-color,#777);font-weight:650}",
   ".head{display:flex;align-items:center;justify-content:space-between;gap:8px}.head h2{margin:4px 0 0;font-size:1.55rem;font-weight:650;line-height:1.2;overflow-wrap:anywhere}",
@@ -774,19 +857,19 @@ class UltraCard extends HTMLElement {
     const root=this.attachShadow({mode:"open"}), shell=elem("ha-card"), body=elem("div",undefined,"shell");
     this.header=elem("div",undefined,"head");this.cars=elem("div",undefined,"cars");this.tabs=elem("div",undefined,"tabs");this.tabs.setAttribute("role","tablist");
     this.panel=elem("div",undefined,"page");this.panel.setAttribute("role","tabpanel");
-    this.dots=elem("div",undefined,"dots");body.append(this.header,this.cars,this.tabs,this.panel,this.dots);shell.append(body);root.append(elem("style",ultraCSS),shell);
+    this.dots=elem("div",undefined,"dots");body.append(this.header,this.cars,this.tabs,this.panel,this.dots);shell.append(body);root.append(elem("style",ultraCSS+LOCATION_CSS),shell);this.mapPeriods=new Map();
     this.swipe=bindSwipe(this.panel,{onSwipe:step=>{if(step)this.go(this.pageIndex+step);},onSettled:()=>this.update()});
     this.tabs.addEventListener("keydown",e=>{if(!["ArrowLeft","ArrowRight","Home","End"].includes(e.key))return;e.preventDefault();this.go(e.key==="Home"?0:e.key==="End"?ULTRA_PAGES.length-1:this.pageIndex+(e.key==="ArrowRight"?1:-1));this.tabs.children[this.pageIndex]?.focus();});
   }
   static getStubConfig(){return {};}
   static getConfigForm(){
     const schema=[{name:"name",selector:{text:{}}},{name:"image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"interior_image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"image",selector:{text:{}}},{name:"interior_image",selector:{text:{}}}];
-    schema.push({name:"hide_range_explanation",selector:{boolean:{}}});
+    schema.push({name:"hide_range_explanation",selector:{boolean:{}}},{name:"map_history_hours",selector:{number:{min:0,max:168,step:1,mode:"box",unit_of_measurement:"h"}}});
     for(const [name] of Object.entries(ULTRA_FIELDS))schema.push({name,selector:{entity:{filter:[{domain:name==="vehicle"?["sensor"]:name==="location"?["device_tracker","sensor"]:["sensor","binary_sensor","lock","cover","switch","number","input_number","input_boolean","climate","select","device_tracker","light","button"]}]}}});
-    return {schema,computeLabel:({name})=>ULTRA_FIELDS[name]??({hide_range_explanation:"Hide range explanation",name:"Vehicle name (single car)",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior image (/local/…)",interior_image:"Existing top-view image (/local/…)"}[name]??name)};
+    return {schema,computeLabel:({name})=>ULTRA_FIELDS[name]??({hide_range_explanation:"Hide range explanation",map_history_hours:"Default location history (hours; 0 = current only, default 8)",name:"Vehicle name (single car)",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior image (/local/…)",interior_image:"Existing top-view image (/local/…)"}[name]??name)};
   }
   getCardSize(){return 7;}
-  setConfig(config){this.config=validateUltra(config);this.navKey=null;this.contentKey=null;this.update();}
+  setConfig(config){this.config=validateUltra(config);this.mapPeriods.clear();this.clearLocation();this.navKey=null;this.contentKey=null;this.update();}
   set hass(hass){this._hass=hass;this.update();}
   go(index){
     const next=Math.max(0,Math.min(ULTRA_PAGES.length-1,index));
@@ -801,50 +884,10 @@ class UltraCard extends HTMLElement {
   moreInfo(entity){
     if(this._hass?.states?.[entity])this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));
   }
-  clearLocation(){
-    this.mapToken=null;this.mapCard=null;this.mapKey=null;this.mapStatus=null;
-  }
+  clearLocation(){this.locationView?.dispose();this.locationView=null;}
   updateLocation(group){
-    const entity=group.settings.location,hass=this._hass;
-    const available=locationAvailable(hass,entity);
-    const key=JSON.stringify([group.id,entity,available]);
-    if(this.mapKey!==key){
-      this.clearLocation();this.mapKey=key;this.contentKey=null;
-      this.childrenCards=[];
-      this.mapSlot=elem("div",undefined,"map-slot");
-      this.mapSlot.setAttribute("data-no-swipe","true");
-      this.mapStatus=elem("p",undefined,"hint");
-      this.panel.replaceChildren(this.mapSlot,this.mapStatus);
-      if(!entity)this.mapStatus.textContent="Select this vehicle’s GPS tracker in EV Analytics setup or in the card editor.";
-      else if(!available)this.mapStatus.textContent="No valid GPS position is currently available from the selected entity.";
-      else {
-        this.mapStatus.textContent="Loading vehicle location…";
-        this.mapToken={};
-        this.mountLocation(this.mapToken,entity);
-      }
-    }
-    if(this.mapCard){
-      this.mapCard.hass=hass;
-      this.updateMapStatus(entity);
-    }
-  }
-  updateMapStatus(entity){
-    const changed=this._hass?.states?.[entity]?.last_updated;
-    const timestamp=dateText(changed,this._hass?.locale?.language||this._hass?.language,this._hass?.config?.time_zone);
-    this.mapStatus.textContent=(timestamp?"GPS entity last updated in Home Assistant: "+timestamp+". ":"")+"Shows the reported position, not a live GPS feed. No route history is requested.";
-  }
-  async mountLocation(token,entity){
-    try{
-      if(typeof window.loadCardHelpers!=="function")throw new Error("Map helper unavailable");
-      const helpers=await window.loadCardHelpers();
-      if(token!==this.mapToken)return;
-      const map=helpers.createCardElement(locationMapConfig(entity));
-      map.hass=this._hass;
-      this.mapSlot.replaceChildren(map);this.mapCard=map;
-      this.updateMapStatus(entity);
-    }catch{
-      if(token===this.mapToken)this.mapStatus.textContent="Could not load the native Home Assistant map. Check the selected GPS entity and reload the dashboard.";
-    }
+    if(!this.locationView){this.contentKey=null;this.childrenCards=[];this.locationView=new LocationMapView(this.mapPeriods);this.panel.replaceChildren(this.locationView.root);}
+    this.locationView.update(this._hass,group.id,group.settings.location,group.settings.map_history_hours??this.config.map_history_hours??DEFAULT_MAP_HOURS);
   }
 
   updateRangeDetails(attrs){
@@ -985,7 +1028,7 @@ export function registerCards(registry = window.customElements) {
   if(!registry.get(wallboxTag))registry.define(wallboxTag,createWallboxCard({imagePath,ultraVehicles}));
   if(!window.customCards.some(card=>card.type===wallboxTag))window.customCards.push({type:wallboxTag,name:"EV Analytics: Wallbox Live Studio",description:"EVCC charging session, charge mode and departure plan",preview:true});
   const studioTag="ev-vehicle-studio";
-  const studioDeps={elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,locationAvailable,locationMapConfig,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe};
+  const studioDeps={elem,icon,action,numberOf,read,formatUltra,ultraVehicles,validateUltra,imagePath,fallbackCar,LocationMapView,LOCATION_CSS,priceEditor,chargeSource,dateText,readTripHistory,compareTemperatures,RANGE_BASIS,ULTRA_FIELDS,bindSwipe};
   if(!registry.get(studioTag))registry.define(studioTag,createStudioCard(studioDeps));
   for (const [mode,title,description] of [
     ["controls","Studio Vehicle Controls","Standalone top-view vehicle controls"],

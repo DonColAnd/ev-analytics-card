@@ -212,7 +212,7 @@ test("Ultra card switches live vehicles, swipes and retains the selected page on
   card.go(99);assert.equal(card.pageIndex,4);
 });
 
-test("Location uses only the chosen vehicle tracker and never requests route history",async()=>{
+test("Location history uses only the chosen vehicle tracker and defaults to 8 hours",async()=>{
   const {locationAvailable,locationMapConfig}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
   const tracker={state:"not_home",attributes:{latitude:0,longitude:10},last_updated:"2026-12-17T17:00:00Z"};
   const a={state:"77",attributes:{ev_analytics_key:"soc",ev_analytics_vehicle:"a",ev_analytics_name:"BYD",ev_analytics_sources:{location:"device_tracker.car_a"},unit_of_measurement:"%"}};
@@ -222,19 +222,26 @@ test("Location uses only the chosen vehicle tracker and never requests route his
   assert.equal(locationAvailable({states:{"device_tracker.bad":{...tracker,attributes:{latitude:95,longitude:1}}}},"device_tracker.bad"),false);
   assert.equal(locationAvailable({states:{"device_tracker.bad":{...tracker,state:"unavailable"}}},"device_tracker.bad"),false);
   assert.throws(()=>locationMapConfig("person.someone"));
-  assert.equal(locationMapConfig("device_tracker.car_a").hours_to_show,0);
+  assert.equal(locationMapConfig("device_tracker.car_a").hours_to_show,8);
+  assert.equal(locationMapConfig("device_tracker.car_a",0).hours_to_show,0);
+  assert.equal(locationMapConfig("device_tracker.car_a",17).hours_to_show,17);
+  for(const hours of [-1,169,1.5,"8",null,NaN])assert.throws(()=>validateUltra({map_history_hours:hours}));
+  assert.throws(()=>validateUltra({vehicles:{"sensor.a":{map_history_hours:200}}}));
   assert.equal(locationMapConfig("device_tracker.car_a").show_all,false);
   const selected=[];
   window.loadCardHelpers=async()=>({createCardElement:config=>{selected.push(config);return new Element();}});
   const card=new (registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=data;card.go(4);await tick();
   assert.equal(selected[0].entities[0].entity,"device_tracker.car_a");
-  assert.match(card.mapStatus.textContent,/reported position/);
-  const first=card.mapCard;card.hass={...data,states:{...data.states,"device_tracker.car_a":{...tracker,attributes:{latitude:1,longitude:10}}}};
-  assert.equal(card.mapCard,first);
+  assert.equal(selected[0].hours_to_show,8);assert.match(card.locationView.note.textContent,/Recorded positions/);
+  const first=card.locationView.mapCard;card.hass={...data,states:{...data.states,"device_tracker.car_a":{...tracker,attributes:{latitude:1,longitude:10}}}};
+  assert.equal(card.locationView.mapCard,first);
+  card.locationView.select.value="24";card.locationView.select.listeners.change();await tick();
+  assert.equal(selected[1].hours_to_show,24);assert.equal(selected[1].entities[0].entity,"device_tracker.car_a");
   card.cars.children[1].listeners.click();await tick();
-  assert.equal(selected[1].entities[0].entity,"device_tracker.car_b");
+  assert.equal(selected[2].entities[0].entity,"device_tracker.car_b");assert.equal(selected[2].hours_to_show,8);
   card.hass={...data,states:{...data.states,"device_tracker.car_b":{...tracker,state:"unavailable"}}};
-  assert.equal(card.mapCard,null);assert.match(card.mapStatus.textContent,/No valid GPS position/);
+  assert.equal(card.locationView.mapCard,null);assert.match(card.locationView.note.textContent,/No valid reported GPS position/);
+  card.cars.children[0].listeners.click();await tick();assert.equal(selected[3].hours_to_show,24);
 });
 test("Uploaded HA images remain same-origin and isolated per vehicle; markers open the selected native dialog",()=>{
   const media={media_content_id:"media-source://image_upload/abc123",media_content_type:"image/png"};
@@ -258,7 +265,7 @@ test("Leaving Location before native map helpers resolve does not mount a stale 
   let resolve;window.loadCardHelpers=()=>new Promise(r=>resolve=r);
   const card=new(registry.get("ev-vehicle-ultra"))();card.setConfig({});card.hass=source;card.go(4);card.go(0);
   resolve({createCardElement(){throw Error("Stale map must not be created");}});
-  await tick();assert.equal(card.mapCard,null);assert.match(text(card.panel),/80 %/);
+  await tick();assert.equal(card.locationView,null);assert.match(text(card.panel),/80 %/);
 });
 
 test("Vehicle Ultra shows separate observed grid and estimated charging cost for the selected vehicle",()=>{
@@ -889,4 +896,32 @@ test("Studio shows adaptive consumption as modeled, raw SOC remains visible",()=
  assert.match(text(card.idleInfo),/7,05/);assert.match(text(card.idleInfo),/Rohkosten.*3,56/);
  card.showSection("insights");
  assert.match(text(card.details.panel),/Vorläufige Reichweite/);
+});
+
+
+test("Studio location stays inside the vehicle card even with analytics hidden and uses configured duration",async()=>{
+ const states={"sensor.a":{state:"75",attributes:{ev_analytics_vehicle:"a",ev_analytics_name:"BYD",ev_analytics_key:"soc",ev_analytics_sources:{location:"device_tracker.a"}}},
+   "sensor.b":{state:"35",attributes:{ev_analytics_vehicle:"b",ev_analytics_name:"Ford",ev_analytics_key:"soc",ev_analytics_sources:{location:"device_tracker.b"}}},
+   "device_tracker.a":{state:"home",attributes:{latitude:0,longitude:10}},"device_tracker.b":{state:"not_home",attributes:{latitude:50,longitude:20}}};
+ const h={...hass,states,language:"de"}, calls=[];
+ window.loadCardHelpers=async()=>({createCardElement:config=>{calls.push(config);return new Element();}});
+ const card=new (registry.get("ev-vehicle-studio"))();
+ card.setConfig({hide_analytics:true,map_history_hours:12,vehicles:{"sensor.b":{map_history_hours:3}}});card.hass=h;await tick();
+ assert.ok(card.central.children.includes(card.mapArea));assert.equal(card.mapArea.hidden,false);assert.equal(card.extras.hidden,true);
+ assert.equal(calls[0].hours_to_show,12);assert.equal(calls[0].entities[0].entity,"device_tracker.a");
+ assert.equal(card.locationView.title.textContent,"Standort");assert.equal(card.locationView.label.textContent,"Verlauf");
+ card.locationView.select.value="0";card.locationView.select.listeners.change();await tick();assert.equal(calls[1].hours_to_show,0);assert.match(card.locationView.note.textContent,/kein Live-GPS/);
+ card.cars.children[1].listeners.click();await tick();assert.equal(calls[2].hours_to_show,3);assert.equal(calls[2].entities[0].entity,"device_tracker.b");
+ card.cars.children[0].listeners.click();await tick();assert.equal(calls[3].hours_to_show,0);
+ card.setConfig({hide_location:true});await tick();assert.equal(card.mapArea.hidden,true);assert.equal(card.locationView,null);assert.equal(calls.length,4);
+ const schema=card.constructor.getConfigForm().schema;assert.ok(schema.some(f=>f.name==="map_history_hours"));
+});
+test("Location cancels stale native map creation after changing history or hiding the section",async()=>{
+ const {LocationMapView}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
+ const pending=[],calls=[];window.loadCardHelpers=()=>new Promise(r=>pending.push(r));
+ const view=new LocationMapView();view.update({states:{"device_tracker.a":{state:"home",attributes:{latitude:0,longitude:0}}}},"a","device_tracker.a");
+ view.select.value="48";view.select.listeners.change();
+ const helper={createCardElement:config=>{calls.push(config);return new Element();}};
+ pending[0](helper);pending[1](helper);await tick();assert.deepEqual(calls.map(x=>x.hours_to_show),[48]);
+ view.setVisible(false);assert.equal(view.mapCard,null);view.setVisible(true);assert.equal(pending.length,3);view.dispose();pending[2](helper);await tick();assert.equal(calls.length,1);
 });
