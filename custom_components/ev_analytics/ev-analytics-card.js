@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.19";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.19";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.20";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.20";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -534,7 +534,7 @@ const ULTRA_FIELDS = {
 };
 const ULTRA_KEYS = Object.keys(ULTRA_FIELDS).filter(key=>key!=="vehicle");
 const ultraPattern = /^(sensor|binary_sensor|lock|cover|switch|number|input_number|input_boolean|input_select|climate|select|device_tracker|light|button)\.[a-z0-9_]+$/;
-const locationPattern = /^(device_tracker|sensor)\.[a-z0-9_]+$/;
+const locationPattern = /^(device_tracker|sensor|person)\.[a-z0-9_]+$/;
 const localImage = /^\/local\/[^\s\\]+$/;
 const nativeImage = /^\/api\/image\/serve\/[a-zA-Z0-9_-]{1,128}\/original$/;
 const nativeMedia = /^media-source:\/\/image_upload\/([a-zA-Z0-9_-]{1,128})$/;
@@ -630,6 +630,7 @@ export function ultraVehicles(hass, config={}) {
 
 
 export function locationAvailable(hass,entity){
+  if(typeof entity!=="string"||!locationPattern.test(entity))return false;
   const state=hass?.states?.[entity];
   if(!state||["unknown","unavailable",""].includes(state.state))return false;
   const lat=numberOf(state.attributes?.latitude), lon=numberOf(state.attributes?.longitude);
@@ -641,7 +642,7 @@ export function validateMapHours(hours=DEFAULT_MAP_HOURS){
   return hours;
 }
 export function locationMapConfig(entity,hours=DEFAULT_MAP_HOURS){
-  if(typeof entity!=="string"||!locationPattern.test(entity))throw new Error("Select a vehicle GPS tracker or sensor with coordinates");
+  if(typeof entity!=="string"||!locationPattern.test(entity))throw new Error("Select a vehicle GPS tracker, person or sensor with coordinates");
   return {type:"map",entities:[{entity,label_mode:"icon"}],aspect_ratio:"4:3",default_zoom:15,
     theme_mode:"auto",map_style:"muted",hours_to_show:validateMapHours(hours),show_all:false,fit_zones:false,auto_fit:true};
 }
@@ -865,7 +866,7 @@ class UltraCard extends HTMLElement {
   static getConfigForm(){
     const schema=[{name:"name",selector:{text:{}}},{name:"image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"interior_image_upload",selector:{media:{accept:["image/*"],image_upload:true}}},{name:"image",selector:{text:{}}},{name:"interior_image",selector:{text:{}}}];
     schema.push({name:"hide_range_explanation",selector:{boolean:{}}},{name:"map_history_hours",selector:{number:{min:0,max:168,step:1,mode:"box",unit_of_measurement:"h"}}});
-    for(const [name] of Object.entries(ULTRA_FIELDS))schema.push({name,selector:{entity:{filter:[{domain:name==="vehicle"?["sensor"]:name==="location"?["device_tracker","sensor"]:["sensor","binary_sensor","lock","cover","switch","number","input_number","input_boolean","climate","select","device_tracker","light","button"]}]}}});
+    for(const [name] of Object.entries(ULTRA_FIELDS))schema.push({name,selector:{entity:{filter:[{domain:name==="vehicle"?["sensor"]:name==="location"?["device_tracker","sensor","person"]:["sensor","binary_sensor","lock","cover","switch","number","input_number","input_boolean","climate","select","device_tracker","light","button"]}]}}});
     return {schema,computeLabel:({name})=>ULTRA_FIELDS[name]??({hide_range_explanation:"Hide range explanation",map_history_hours:"Default location history (hours; 0 = current only, default 8)",name:"Vehicle name (single car)",image_upload:"Upload exterior image",interior_image_upload:"Upload top-view image",image:"Existing exterior image (/local/…)",interior_image:"Existing top-view image (/local/…)"}[name]??name)};
   }
   getCardSize(){return 7;}

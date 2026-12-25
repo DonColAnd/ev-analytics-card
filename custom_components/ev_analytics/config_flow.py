@@ -54,7 +54,7 @@ OPTIONAL = {
     vol.Optional(PLUG): entity("binary_sensor", "input_boolean"),
     vol.Optional(FACTORY_RANGE): entity("sensor"),
     vol.Optional(OUTDOOR_TEMP): entity("sensor"),
-    vol.Optional(LOCATION): entity("device_tracker", "sensor"),
+    vol.Optional(LOCATION): entity("device_tracker", "sensor", "person"),
     vol.Optional(EVCC_CHARGING): entity("binary_sensor"),
     vol.Optional(EVCC_CONNECTED): entity("binary_sensor"),
     vol.Optional(EVCC_VEHICLE): entity("select", "sensor", "input_select"),

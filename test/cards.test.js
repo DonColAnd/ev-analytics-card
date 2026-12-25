@@ -221,7 +221,8 @@ test("Location history uses only the chosen vehicle tracker and defaults to 8 ho
   assert.equal(locationAvailable(data,"device_tracker.car_a"),true);
   assert.equal(locationAvailable({states:{"device_tracker.bad":{...tracker,attributes:{latitude:95,longitude:1}}}},"device_tracker.bad"),false);
   assert.equal(locationAvailable({states:{"device_tracker.bad":{...tracker,state:"unavailable"}}},"device_tracker.bad"),false);
-  assert.throws(()=>locationMapConfig("person.someone"));
+  assert.throws(()=>locationMapConfig("binary_sensor.someone"));
+  assert.equal(locationMapConfig("person.example_vehicle").entities[0].entity,"person.example_vehicle");
   assert.equal(locationMapConfig("device_tracker.car_a").hours_to_show,8);
   assert.equal(locationMapConfig("device_tracker.car_a",0).hours_to_show,0);
   assert.equal(locationMapConfig("device_tracker.car_a",17).hours_to_show,17);
@@ -924,4 +925,28 @@ test("Location cancels stale native map creation after changing history or hidin
  const helper={createCardElement:config=>{calls.push(config);return new Element();}};
  pending[0](helper);pending[1](helper);await tick();assert.deepEqual(calls.map(x=>x.hours_to_show),[48]);
  view.setVisible(false);assert.equal(view.mapCard,null);view.setVisible(true);assert.equal(pending.length,3);view.dispose();pending[2](helper);await tick();assert.equal(calls.length,1);
+});
+
+
+test("Explicit person location supports auto-discovery, both card editors and Recorder history without borrowing any other person's GPS",async()=>{
+ const {locationAvailable,locationMapConfig}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
+ const selected="person.demo_vehicle",other="person.not_selected",tracker="device_tracker.example_tracker";
+ const gps={state:"home",attributes:{latitude:0,longitude:10,source:tracker}};
+ const data={...hass,states:{"sensor.ev":{state:"75",attributes:{ev_analytics_vehicle:"ev",ev_analytics_name:"Example",ev_analytics_key:"soc",ev_analytics_sources:{location:selected}}},[selected]:gps,[other]:gps,[tracker]:gps}};
+ assert.equal(locationAvailable(data,selected),true);
+ assert.equal(locationAvailable({states:{[selected]:{state:"home",attributes:{}}}},selected),false);
+ assert.equal(locationAvailable({states:{[selected]:{...gps,state:"unknown"}}},selected),false);
+ assert.equal(locationMapConfig(selected,8).entities[0].entity,selected);
+ assert.equal(ultraVehicles(data,{})[0].settings.location,selected);
+ assert.equal(validateUltra({location:selected}).location,selected);
+ assert.equal(validateUltra({vehicles:{"sensor.ev":{location:selected}}}).vehicles["sensor.ev"].location,selected);
+ assert.throws(()=>validateUltra({lock_control:selected}));assert.throws(()=>validateUltra({location:"light.demo"}));
+ const calls=[];window.loadCardHelpers=async()=>({createCardElement:config=>{calls.push(config);return new Element();}});
+ for(const tag of ["ev-vehicle-studio","ev-vehicle-ultra"]){
+  const C=registry.get(tag),field=C.getConfigForm().schema.find(f=>f.name==="location");assert.deepEqual(field.selector.entity.filter[0].domain,["device_tracker","sensor","person"]);
+  const card=new C();card.setConfig({});card.hass=data;if(tag==="ev-vehicle-ultra")card.go(4);await tick();
+  assert.equal(calls.at(-1).entities.length,1);assert.equal(calls.at(-1).entities[0].entity,selected);assert.equal(calls.at(-1).hours_to_show,8);
+  card.locationView.select.value="24";card.locationView.select.listeners.change();await tick();assert.equal(calls.at(-1).entities[0].entity,selected);assert.equal(calls.at(-1).hours_to_show,24);
+ }
+ assert.equal(calls.length,4);assert.ok(calls.every(c=>c.entities[0].entity===selected));
 });

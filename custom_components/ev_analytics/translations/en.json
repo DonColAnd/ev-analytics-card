@@ -65,7 +65,7 @@
           "poll_mode": "Off stays read-only. Preview shows target intervals without changing them. Control changes the selected interval entities.",
           "poll_layout": "Use separate telemetry and GPS for BYD, or one writable Number entity for other vehicle integrations. Leave polling off for push-only sources.",
           "outdoor_temp": "Select a local outdoor temperature sensor in °C or °F. Leave blank to learn only from driving history.",
-          "location": "Choose the GPS device tracker or a sensor with latitude and longitude attributes for the Vehicle Ultra map. The map can display existing Home Assistant Recorder history. It does not change polling or store routes in EV Analytics.",
+          "location": "Choose the vehicle GPS device tracker, a person entity or a sensor with numeric latitude and longitude attributes for the Vehicle Ultra map. The map can display existing Home Assistant Recorder history. It does not change polling or store routes in EV Analytics.",
           "evcc_grid_total": "Choose a cumulative kWh/Wh meter, not a session counter. Requires exact EVCC vehicle selection. Energy observed during the session is not an invoice.",
           "evcc_session_cost": "Map EVCC sessionPrice, with the same currency as Home Assistant. Not a lifetime total.",
           "evcc_session_rate": "Map EVCC sessionPricePerKWh, with currency/kWh units. The last matched update is stored.",

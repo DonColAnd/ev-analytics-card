@@ -1,4 +1,4 @@
-import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.19";
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.20";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=8";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -274,7 +274,7 @@ export function createStudioCard(d,mode="dashboard"){
     schema.push({name:"map_history_hours",selector:{number:{min:0,max:168,step:1,mode:"box",unit_of_measurement:"h"}}});
     for(const name of ["normal_color","active_color","pv_color","accent_color"])schema.push({name,selector:{rgb_color:{}}});
     for(const name of ["hide_temperatures","hide_location","hide_odometer","hide_analytics","hide_controls","hide_charging_info","hide_range_explanation","hide_overview_lock","keep_topview_background"])schema.push({name,selector:{boolean:{}}});
-    for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:name==="windows_control"?["cover"]:["windows_open_all","windows_close_all"].includes(name)?["button"]:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
+    for(const [name] of Object.entries(ULTRA_FIELDS))if(name!=="vehicle")schema.push({name,selector:{entity:{filter:[{domain:name==="location"?["device_tracker","sensor","person"]:name==="windows_control"?["cover"]:["windows_open_all","windows_close_all"].includes(name)?["button"]:["sensor","binary_sensor","input_boolean","lock","cover","switch","number","input_number","climate","select","input_select","device_tracker","light","button"]}]}}});
     for(const [id,,label] of MARKERS){
       for(const axis of ["x","y"])schema.push({name:"marker_"+id+"_"+axis,selector:{number:{min:5,max:95,step:0.1,mode:"slider"}}});
       schema.push({name:"hide_marker_"+id,selector:{boolean:{}}});

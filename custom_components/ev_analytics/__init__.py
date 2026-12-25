@@ -268,7 +268,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.19")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.20")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
