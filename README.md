@@ -311,4 +311,4 @@ they are not retroactively charged to a completed trip.
 **Alpha 20:** GPS `person` entities are supported in the setup assistant, Studio and Ultra card editors, and YAML. Only the explicitly selected vehicle location entity is used, including its existing Recorder history. For a person assigned to multiple trackers, Home Assistant determines which tracker supplies its position.
 
 
-**Alpha 21:** Studio and Ultra maps now prefer the selected GPS entity's existing Home Assistant profile picture (including `person` vehicle profiles). Without a picture they keep the native entity icon. Changing or removing a profile picture is handled without touching location history, other people, or vehicle settings.
+**Alpha 22:** Studio and Ultra maps now prefer the selected GPS entity's existing Home Assistant profile picture (including `person` vehicle profiles). The native default marker mode displays the profile picture; explicitly choosing a name or icon suppresses it. Without a picture they keep the native entity icon. Changing or removing a profile picture is handled without touching location history, other people, or vehicle settings.

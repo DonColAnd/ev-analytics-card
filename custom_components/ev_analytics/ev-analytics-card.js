@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.21";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.21";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.22";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.22";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -641,7 +641,7 @@ export function validateMapHours(hours=DEFAULT_MAP_HOURS){
   if(!Number.isInteger(hours)||hours<0||hours>168)throw new Error("Map history must be a whole number from 0 to 168 hours");
   return hours;
 }
-// Native HA name mode uses the entity's picture when available; icon mode
+// Native HA default marker mode uses the entity's picture when available; icon mode
 // explicitly overrides it with the generic domain/entity icon. Consult only
 // the selected GPS entity, never other people or their trackers/profiles.
 export function locationHasPicture(hass,entity){
@@ -650,7 +650,7 @@ export function locationHasPicture(hass,entity){
 }
 export function locationMapConfig(entity,hours=DEFAULT_MAP_HOURS,hasPicture=false){
   if(typeof entity!=="string"||!locationPattern.test(entity))throw new Error("Select a vehicle GPS tracker, person or sensor with coordinates");
-  return {type:"map",entities:[{entity,label_mode:hasPicture?"name":"icon"}],aspect_ratio:"4:3",default_zoom:15,
+  return {type:"map",entities:[hasPicture?{entity}:{entity,label_mode:"icon"}],aspect_ratio:"4:3",default_zoom:15,
     theme_mode:"auto",map_style:"muted",hours_to_show:validateMapHours(hours),show_all:false,fit_zones:false,auto_fit:true};
 }
 
