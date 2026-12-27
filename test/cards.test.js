@@ -931,7 +931,7 @@ test("Location cancels stale native map creation after changing history or hidin
 test("Explicit person location supports auto-discovery, both card editors and Recorder history without borrowing any other person's GPS",async()=>{
  const {locationAvailable,locationMapConfig}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
  const selected="person.demo_vehicle",other="person.not_selected",tracker="device_tracker.example_tracker";
- const gps={state:"home",attributes:{latitude:0,longitude:10,source:tracker}};
+ const gps={state:"home",attributes:{latitude:0,longitude:10,source:tracker,entity_picture:"/api/image/serve/test/256x256"}};
  const data={...hass,states:{"sensor.ev":{state:"75",attributes:{ev_analytics_vehicle:"ev",ev_analytics_name:"Example",ev_analytics_key:"soc",ev_analytics_sources:{location:selected}}},[selected]:gps,[other]:gps,[tracker]:gps}};
  assert.equal(locationAvailable(data,selected),true);
  assert.equal(locationAvailable({states:{[selected]:{state:"home",attributes:{}}}},selected),false);
@@ -945,8 +945,31 @@ test("Explicit person location supports auto-discovery, both card editors and Re
  for(const tag of ["ev-vehicle-studio","ev-vehicle-ultra"]){
   const C=registry.get(tag),field=C.getConfigForm().schema.find(f=>f.name==="location");assert.deepEqual(field.selector.entity.filter[0].domain,["device_tracker","sensor","person"]);
   const card=new C();card.setConfig({});card.hass=data;if(tag==="ev-vehicle-ultra")card.go(4);await tick();
-  assert.equal(calls.at(-1).entities.length,1);assert.equal(calls.at(-1).entities[0].entity,selected);assert.equal(calls.at(-1).hours_to_show,8);
+  assert.equal(calls.at(-1).entities.length,1);assert.equal(calls.at(-1).entities[0].entity,selected);assert.equal(calls.at(-1).entities[0].label_mode,"name");assert.equal(calls.at(-1).hours_to_show,8);
   card.locationView.select.value="24";card.locationView.select.listeners.change();await tick();assert.equal(calls.at(-1).entities[0].entity,selected);assert.equal(calls.at(-1).hours_to_show,24);
  }
  assert.equal(calls.length,4);assert.ok(calls.every(c=>c.entities[0].entity===selected));
+});
+
+test("Location uses the chosen GPS profile picture and preserves history with safe icon fallback",async()=>{
+ const {LocationMapView,locationMapConfig,locationHasPicture}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
+ const a="person.vehicle_a",b="person.vehicle_b",unrelated="person.unrelated";
+ const base={state:"home",attributes:{latitude:0,longitude:10}};
+ const profile={...base,attributes:{...base.attributes,entity_picture:"/api/image/serve/demo/256x256"}};
+ const data={...hass,states:{[a]:profile,[b]:base,[unrelated]:profile}};
+ assert.equal(locationHasPicture(data,a),true);assert.equal(locationHasPicture(data,b),false);
+ assert.equal(locationHasPicture({states:{[a]:{...profile,attributes:{...profile.attributes,entity_picture:" "}}}},a),false);
+ assert.deepEqual(locationMapConfig(a,8,true).entities,[{entity:a,label_mode:"name"}]);
+ assert.deepEqual(locationMapConfig(b,8,false).entities,[{entity:b,label_mode:"icon"}]);
+ const calls=[];window.loadCardHelpers=async()=>({createCardElement:config=>{calls.push(config);return new Element();}});
+ const view=new LocationMapView();view.update(data,"a",a,8);await tick();
+ assert.deepEqual(calls.at(-1).entities,[{entity:a,label_mode:"name"}]);assert.equal(calls.at(-1).hours_to_show,8);
+ view.select.value="24";view.select.listeners.change();await tick();assert.equal(calls.at(-1).hours_to_show,24);
+ const first=view.mapCard;
+ const changedUrl={...data,states:{...data.states,[a]:{...profile,attributes:{...profile.attributes,entity_picture:"/api/image/serve/updated/256x256"}}}};
+ view.update(changedUrl,"a",a,8);assert.equal(view.mapCard,first);assert.equal(view.mapCard.hass,changedUrl);
+ view.update({...data,states:{...data.states,[a]:base}},"a",a,8);await tick();
+ assert.equal(calls.at(-1).entities[0].label_mode,"icon");assert.equal(calls.at(-1).hours_to_show,24);
+ view.update(data,"b",b,8);await tick();assert.deepEqual(calls.at(-1).entities,[{entity:b,label_mode:"icon"}]);assert.equal(calls.at(-1).hours_to_show,8);
+ view.update(data,"a",a,8);await tick();assert.deepEqual(calls.at(-1).entities,[{entity:a,label_mode:"name"}]);assert.equal(calls.at(-1).hours_to_show,24);
 });

@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.20";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.20";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.21";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.21";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -641,9 +641,16 @@ export function validateMapHours(hours=DEFAULT_MAP_HOURS){
   if(!Number.isInteger(hours)||hours<0||hours>168)throw new Error("Map history must be a whole number from 0 to 168 hours");
   return hours;
 }
-export function locationMapConfig(entity,hours=DEFAULT_MAP_HOURS){
+// Native HA name mode uses the entity's picture when available; icon mode
+// explicitly overrides it with the generic domain/entity icon. Consult only
+// the selected GPS entity, never other people or their trackers/profiles.
+export function locationHasPicture(hass,entity){
+  const picture=hass?.states?.[entity]?.attributes?.entity_picture;
+  return typeof picture==="string"&&picture.trim().length>0;
+}
+export function locationMapConfig(entity,hours=DEFAULT_MAP_HOURS,hasPicture=false){
   if(typeof entity!=="string"||!locationPattern.test(entity))throw new Error("Select a vehicle GPS tracker, person or sensor with coordinates");
-  return {type:"map",entities:[{entity,label_mode:"icon"}],aspect_ratio:"4:3",default_zoom:15,
+  return {type:"map",entities:[{entity,label_mode:hasPicture?"name":"icon"}],aspect_ratio:"4:3",default_zoom:15,
     theme_mode:"auto",map_style:"muted",hours_to_show:validateMapHours(hours),show_all:false,fit_zones:false,auto_fit:true};
 }
 
@@ -681,9 +688,10 @@ export class LocationMapView{
   update(hass,vehicle,entity,configured=DEFAULT_MAP_HOURS){
     this.hass=hass;this.entity=entity;
     const identity=JSON.stringify([vehicle,entity]),lang=this.t("en","de"),hours=validateMapHours(configured);
-    const key=JSON.stringify([identity,lang,hours]);
+    const hasPicture=locationHasPicture(hass,entity);
+    const key=JSON.stringify([identity,lang,hours,hasPicture]);
     if(this.key!==key){
-      this.key=key;this.identity=identity;this.hours=this.periods.get(identity)??hours;
+      this.key=key;this.identity=identity;this.hasPicture=hasPicture;this.hours=this.periods.get(identity)??hours;
       this.options=[...new Set([0,1,2,4,8,12,24,48,72,168,hours,this.hours])].sort((a,b)=>a-b);
       this.title.textContent=this.t("Location","Standort");this.label.textContent=this.t("History","Verlauf");
       this.select.setAttribute("aria-label",this.t("Location history","Standortverlauf"));
@@ -711,13 +719,13 @@ export class LocationMapView{
     if(this.mapCard){this.mapCard.hass=this.hass;this.status();return;}
     if(this.mounting||this.failed)return;
     this.mounting=true;this.token={};this.note.textContent=this.t("Loading map…","Karte wird geladen…");
-    this.mount(this.token,this.entity,this.hours);
+    this.mount(this.token,this.entity,this.hours,this.hasPicture);
   }
-  async mount(token,entity,hours){
+  async mount(token,entity,hours,hasPicture){
     try{
       if(typeof window.loadCardHelpers!=="function")throw Error("Map helper unavailable");
       const helper=await window.loadCardHelpers();if(token!==this.token)return;
-      const map=helper.createCardElement(locationMapConfig(entity,hours));
+      const map=helper.createCardElement(locationMapConfig(entity,hours,hasPicture));
       map.hass=this.hass;this.mapCard=map;this.slot.replaceChildren(map);this.mounting=false;this.status();
     }catch{if(token===this.token){this.mounting=false;this.failed=true;this.note.textContent=this.t("Could not load the native Home Assistant map.","Home-Assistant-Karte konnte nicht geladen werden.");}}
   }

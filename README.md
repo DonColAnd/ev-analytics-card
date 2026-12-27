@@ -309,3 +309,6 @@ they are not retroactively charged to a completed trip.
 **Alpha 19:** Theme-aware, compact native location map integrated into Studio, with a default 8-hour history and per-vehicle duration selector. The map is independent of analytics visibility and uses only the configured GPS entity. The trip and charging ledgers still do not record location data.
 
 **Alpha 20:** GPS `person` entities are supported in the setup assistant, Studio and Ultra card editors, and YAML. Only the explicitly selected vehicle location entity is used, including its existing Recorder history. For a person assigned to multiple trackers, Home Assistant determines which tracker supplies its position.
+
+
+**Alpha 21:** Studio and Ultra maps now prefer the selected GPS entity's existing Home Assistant profile picture (including `person` vehicle profiles). Without a picture they keep the native entity icon. Changing or removing a profile picture is handled without touching location history, other people, or vehicle settings.
