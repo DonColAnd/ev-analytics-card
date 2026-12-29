@@ -136,6 +136,73 @@ class TrackerTests(unittest.TestCase):
         self.assertIsNone(mixed["consumption"])
         self.assertIsNone(mixed["cost_per_100km"])
 
+    def _record_first_trip(self):
+        self.sample(100, 700, 80, True, opening_rate=.4, driving_price=.4)
+        self.sample(220, 708, 78, False, driving_price=.4)
+        self.sample(520, 708, 78, False, driving_price=.4)
+        return self.t.last_trip_id
+
+    def test_restart_ready_pulse_preserves_last_trip_and_costs(self):
+        rid = self._record_first_trip()
+        previous = self.t.display_trip(530, 708, 78, True)
+        before_ledger = self.t.ledger.copy()
+        self.t = Tracker.from_store(asdict(self.t), 304, 74.8)
+        self.sample(1000, 708, 78, True)
+        stopped = self.sample(1240, 708, 78, False)
+        self.assertEqual(stopped["display_trip"], previous)
+        self.assertEqual(self.sample(1540, 708, 78)["trip_distance"], 8)
+        # Another restart during the correction grace period is harmless.
+        self.t = Tracker.from_store(asdict(self.t), 304, 74.8)
+        result = self.sample(1840, 708, 78)
+        self.assertFalse(result["trip_active"])
+        self.assertEqual(result["display_trip"], previous)
+        self.assertEqual(self.t.last_trip_id, rid)
+        self.assertEqual(self.t.ledger, before_ledger)
+        self.assertEqual(self.t.known_trip_energy_kwh, 1.496)
+
+    def test_delayed_first_odometer_does_not_discard_real_trip(self):
+        old_id = self._record_first_trip()
+        self.sample(1000, 708, 78, True)
+        self.sample(1240, 708, 76)
+        self.assertEqual(self.sample(1540, 708, 76)["display_trip"]["km"], 8)
+        result = self.sample(1600, 717, 76)
+        self.assertFalse(result["trip_active"])
+        self.assertEqual(result["trip_distance"], 9)
+        self.assertGreater(self.t.last_trip_id, old_id)
+        self.assertEqual(result["trip_energy"], 1.496)
+
+    def test_empty_hybrid_candidate_not_saved_even_without_history(self):
+        self.sample(100, 700, 75, True, electric_only=False)
+        self.sample(120, 700, 75, electric_only=False)
+        result = self.sample(720, 700, 75, electric_only=False)
+        self.assertIsNone(result["display_trip"])
+        self.assertIsNone(result["trip_distance"])
+        self.assertFalse(result["trip_active"])
+
+    def test_repair_legacy_empty_trip_from_existing_log_only(self):
+        self.t.last_trip_km = 0
+        self.t.last_trip_seconds = 240
+        self.t.last_trip_id = 200000
+        self.t.correction_start = 708
+        self.t.correction_until = 10000
+        rows = [{"record_id": 100000, "end": 100, "km": 7},
+                {"record_id": 150000, "end": 150, "km": 8, "min": 17,
+                 "kwh": 1.496, "start_soc": 80, "end_soc": 78,
+                 "cost": .64, "price_per_kwh": .4, "efficiency": .9, "currency": "EUR"},
+                {"record_id": 200000, "end": 200, "km": 0}]
+        self.assertTrue(self.t.restore_last_valid_trip(rows))
+        self.assertEqual(self.t.last_trip_id, 150000)
+        self.assertEqual(self.t.last_trip_seconds, 1020)
+        self.assertEqual(self.t.last_trip_soc_drop, 2)
+        self.assertEqual(self.t.last_trip_cost, .64)
+        self.assertEqual(self.t.last_trip_kwh, 1.496)
+        self.assertEqual(self.t.display_trip(300,708,78,True)["km"], 8)
+        self.assertIsNone(self.t.correction_start)
+        self.assertFalse(self.t.restore_last_valid_trip(rows))
+        self.assertFalse(self.t.ledger)
+        self.assertIsNone(self.t.known_trip_energy_kwh)
+        self.assertEqual(len(rows), 3)
+
     def test_phone_optional_cannot_force_end_if_ignition_unknown(self):
         self.assertTrue(self.sample(0, ignition=False,phone=True)["trip_active"])
         self.assertTrue(self.sample(500, ignition=None)["trip_active"])

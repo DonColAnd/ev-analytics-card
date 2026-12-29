@@ -17,6 +17,15 @@ class TestLearning(unittest.TestCase):
         learner.pending={"km":km,"soc":drop,"temp":temp,"until":10}
         learner._accept_pending()
 
+    def test_discarded_stationary_candidate_cannot_duplicate_completed_trip(self):
+        m=model.RangeLearner(trips=[{"record_id": 123, "end": 100, "km": 8, "kwh": 1.496}])
+        before={"trip_start_at":200, "trip_start_soc":78, "last_trip_id":123}
+        current=SimpleNamespace(trip_start_at=None,last_trip_id=123,last_trip_km=8,charged_in_trip=False)
+        m.observe(before,current,1000,708,78,10,False)
+        self.assertIsNone(m.pending)
+        self.assertEqual(len(m.trips),1)
+        self.assertEqual(m.bucket_km,0)
+
     def test_soc_grid_and_adaptive_short_trip_estimate(self):
         now=1800000000
         # Five raw, whole-percent measurements totaling 50 km and 7.48 kWh.

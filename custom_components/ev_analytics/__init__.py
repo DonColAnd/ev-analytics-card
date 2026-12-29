@@ -288,7 +288,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.24")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.25")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]
@@ -426,9 +426,10 @@ async def async_setup_entry(hass, entry):
         tracker.off_since = tracker.trip_stop_soc = tracker.correction_start = tracker.correction_until = None
         tracker.park_km = tracker.park_floor_soc = None
     learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
+    restored_trip = tracker.restore_last_valid_trip(learner.trips)
     runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner, mode_archive)
     runtime.refresh()
-    if switching or reconfigured or ready_source_changed:
+    if switching or reconfigured or ready_source_changed or restored_trip:
         await store.async_save(runtime.snapshot())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN][entry.entry_id] = runtime

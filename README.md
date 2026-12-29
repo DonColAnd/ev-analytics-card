@@ -315,6 +315,8 @@ they are not retroactively charged to a completed trip.
 
 **Alpha 23:** The Car overview keeps distance, consumption and cost compact, with only duration, total cost and an explicit estimate label where required. Raw SOC, previous-trip reference, tariff/mix coverage and modeled versus raw costs remain in Insights → Trips. Tap a trip KPI to open the corresponding Home Assistant entity history; the new current-or-last-trip numeric sensors record the displayed values from installation onward, including model estimates where applicable. Existing raw trip sensors, stored records and cost ledger are unchanged. Odometer and temperature values also open their existing entity dialogs. The map history selector updates the existing native map in place (with a reserved map footprint for older implementations) rather than removing the card or scrolling the dashboard.
 
+**Alpha 25:** Stationary ignition/phone pulses, including during Home Assistant startup, no longer overwrite the last completed trip. A bounded grace period handles delayed odometer updates; old zero-distance snapshots recover the latest valid trip from the vehicle's saved log without replaying costs or learning.
+
 **Alpha 24:** Tap the battery bar, range, lock/doors/windows/cable status, and supported hybrid fuel bar/range to inspect their corresponding Home Assistant entities. These actions open the native entity dialog only; they never execute a vehicle command. Trip cost in Car shows only the cost per 100 km; total costs remain available in Insights. The KPI labels are aligned at the top.
 
 

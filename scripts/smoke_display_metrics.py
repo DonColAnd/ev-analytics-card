@@ -72,7 +72,40 @@ async def main():
             assert value("display_trip_distance")==20 and value("trip_distance")==20
             assert value("display_trip_cost_rate")==6 and value("ledger_last_trip_cost_per_100km")==6
             assert hass.states.get(entity("display_trip_distance")).attributes["trip_phase"]=="complete"
-            print("Actual HA setup, current/last displayed trip numeric history states, currency, and unchanged raw ledger verified.")
+            # Commit the measured trip to the learner log, then reproduce a
+            # corrupted zero-distance snapshot saved by the old release.
+            rt.learner.pending["until"] = 0
+            rt.refresh()
+            await hass.async_block_till_done()
+            assert len(rt.learner.trips)==1
+            trip_id=rt.tracker.last_trip_id
+            rt.tracker.last_trip_km=0
+            rt.tracker.last_trip_seconds=240
+            rt.tracker.last_trip_kwh=rt.tracker.last_trip_soc_drop=rt.tracker.last_trip_cost=None
+            rt.tracker.last_trip_id=trip_id+1
+            assert await hass.config_entries.async_reload(entry.entry_id)
+            await hass.async_block_till_done()
+            rt=entry.runtime_data
+            assert rt.tracker.last_trip_id==trip_id
+            assert value("display_trip_distance")==20 and value("trip_distance")==20
+            assert value("display_trip_consumption")==20
+            assert value("display_trip_cost_rate")==6
+            assert len(rt.learner.trips)==1
+            # A restored/transient ready signal without distance must not
+            # replace the repaired last trip or duplicate the ledger.
+            hass.states.async_set("binary_sensor.smoke_ready","on")
+            await ready(lambda: rt.tracker.trip_start_at is not None)
+            hass.states.async_set("binary_sensor.smoke_ready","off")
+            await ready(lambda: rt.tracker.off_since is not None)
+            rt.tracker.off_since-=610
+            rt.refresh()
+            await ready(lambda: rt.tracker.trip_start_at is None)
+            assert value("display_trip_distance")==20 and value("trip_distance")==20
+            assert value("display_trip_cost_rate")==6
+            assert rt.tracker.last_trip_id==trip_id and len(rt.learner.trips)==1
+            assert rt.learner.pending is None
+            assert len([e for e in rt.tracker.ledger["events"] if e["kind"]=="trip"])==1
+            print("Actual HA config-entry reload restored legacy zero snapshot and rejected stationary phantom trip; entity states, trip history and ledger unchanged.")
         finally:
             await hass.async_stop(force=True)
 

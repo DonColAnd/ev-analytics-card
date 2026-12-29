@@ -113,6 +113,36 @@ class Tracker:
             obj.charge_seq=max(obj.charge_seq,rid)
         return obj
 
+    def restore_last_valid_trip(self, trips):
+        """Repair legacy empty last-trip snapshots from this vehicle's own log.
+
+        Only the last-trip pointer is repaired; history, learning and ledger are
+        not replayed. A valid (possibly still being corrected) trip wins.
+        """
+        if valid(self.last_trip_km) and self.last_trip_km > 0:
+            return False
+        candidates = [r for r in trips if isinstance(r, dict)
+                      and valid(r.get("km")) and r["km"] > 0
+                      and valid(r.get("end"), 1)
+                      and isinstance(r.get("record_id"), int) and r["record_id"] > 0]
+        if not candidates and self.last_trip_km is None:
+            return False
+        r = max(candidates, key=lambda x: (x["end"], x["record_id"])) if candidates else {}
+        self.last_trip_id = r.get("record_id")
+        self.last_trip_end = r.get("end")
+        self.last_trip_km = r.get("km")
+        self.last_trip_seconds = r["min"] * 60 if valid(r.get("min")) else None
+        self.last_trip_kwh = r["kwh"] if valid(r.get("kwh")) and r["kwh"] > 0 else None
+        start, end = r.get("start_soc"), r.get("end_soc")
+        self.last_trip_soc_drop = start-end if valid(start, 0, 100) and valid(end, 0, 100) and start >= end else None
+        self.last_trip_cost = r["cost"] if ledger.number(r.get("cost")) else None
+        self.last_trip_price = r["price_per_kwh"] if valid(r.get("price_per_kwh")) else None
+        self.last_trip_efficiency = r["efficiency"] if valid(r.get("efficiency"), .5, 1) else None
+        self.last_trip_currency = r["currency"] if isinstance(r.get("currency"), str) else None
+        # The correction pointer, if present, belonged to the discarded record.
+        self.correction_start = self.correction_until = None
+        return True
+
     def mark_charge(self, km, soc, now=None):
         """User correction, not an observed charging session."""
         self._finish_charge()
@@ -521,33 +551,49 @@ class Tracker:
                 elif not explicit and soc is not None:
                     if self.trip_stop_soc is None or soc < self.trip_stop_soc:
                         self.trip_stop_soc = soc
+                # A ready/phone pulse can occur during startup with no actual
+                # odometer movement. Keep the candidate briefly for late data,
+                # but never replace the previous completed trip with 0 km.
                 if (explicit or now-self.off_since >= STOP_DELAY) and km is not None and km >= self.trip_start_km:
-                    self.last_trip_km = km-self.trip_start_km
-                    self.last_trip_seconds = max(0,self.off_since-self.trip_start_at)
-                    self.correction_start = self.trip_start_km
-                    self.correction_until = now+CORRECTION_WINDOW
-                    self.last_trip_kwh = self.last_trip_soc_drop = self.last_trip_cost = None
-                    self.last_trip_end = round(self.off_since)
-                    self.last_trip_id=max(round(now*1000),(self.last_trip_id or 0)+1)
-                    self.last_trip_efficiency = efficiency
-                    self.last_trip_currency = currency
-                    self.last_trip_price = driving_price
-                    if (electric_only and not self.charged_in_trip and self.last_trip_km > 0 and self.trip_stop_soc is not None
-                            and self.trip_start_soc is not None and self.trip_start_soc >= self.trip_stop_soc):
-                        self.last_trip_soc_drop = self.trip_start_soc-self.trip_stop_soc
-                        if self.last_trip_soc_drop > 0:
-                            self.last_trip_kwh = self.last_trip_soc_drop*self.capacity_kwh/100
-                            self.known_trip_energy_kwh = (self.known_trip_energy_kwh or 0)+self.last_trip_kwh
-                            if driving_price is not None and efficiency:
-                                self.last_trip_cost = self.last_trip_kwh/efficiency*driving_price
-                                self.last_trip_currency = currency
-                    if electric_only and self.last_trip_km>0:
-                        ledger.post_trip(self.ledger,self.last_trip_id,self.trip_start_at,self.trip_start_soc,
-                                         self.trip_stop_soc,self.capacity_kwh,self.last_trip_km,self.last_trip_kwh)
-                    self.trip_start_km = self.trip_start_soc = self.trip_start_at = self.off_since = self.trip_stop_soc = None
-                    # Parking baseline starts at the completed trip endpoint, not while driving.
-                    if not explicit:
-                        self.park_km, self.park_floor_soc = km, soc
+                    moved = km > self.trip_start_km
+                    if not moved and now-self.off_since < STOP_DELAY+CORRECTION_WINDOW:
+                        # Keep a late odometer opportunity even if charging
+                        # starts first; never use charging SOC for consumption.
+                        if explicit:
+                            self.charged_in_trip = True
+                    elif not moved:
+                        self.trip_start_km = self.trip_start_soc = self.trip_start_at = self.off_since = self.trip_stop_soc = None
+                        self.correction_start = self.correction_until = None
+                        self.charged_in_trip = False
+                        if not explicit:
+                            self.park_km, self.park_floor_soc = km, soc
+                    else:
+                        self.last_trip_km = km-self.trip_start_km
+                        self.last_trip_seconds = max(0,self.off_since-self.trip_start_at)
+                        self.correction_start = self.trip_start_km
+                        self.correction_until = now+CORRECTION_WINDOW
+                        self.last_trip_kwh = self.last_trip_soc_drop = self.last_trip_cost = None
+                        self.last_trip_end = round(self.off_since)
+                        self.last_trip_id=max(round(now*1000),(self.last_trip_id or 0)+1)
+                        self.last_trip_efficiency = efficiency
+                        self.last_trip_currency = currency
+                        self.last_trip_price = driving_price
+                        if (electric_only and not self.charged_in_trip and self.last_trip_km > 0 and self.trip_stop_soc is not None
+                                and self.trip_start_soc is not None and self.trip_start_soc >= self.trip_stop_soc):
+                            self.last_trip_soc_drop = self.trip_start_soc-self.trip_stop_soc
+                            if self.last_trip_soc_drop > 0:
+                                self.last_trip_kwh = self.last_trip_soc_drop*self.capacity_kwh/100
+                                self.known_trip_energy_kwh = (self.known_trip_energy_kwh or 0)+self.last_trip_kwh
+                                if driving_price is not None and efficiency:
+                                    self.last_trip_cost = self.last_trip_kwh/efficiency*driving_price
+                                    self.last_trip_currency = currency
+                        if electric_only and self.last_trip_km>0:
+                            ledger.post_trip(self.ledger,self.last_trip_id,self.trip_start_at,self.trip_start_soc,
+                                             self.trip_stop_soc,self.capacity_kwh,self.last_trip_km,self.last_trip_kwh)
+                        self.trip_start_km = self.trip_start_soc = self.trip_start_at = self.off_since = self.trip_stop_soc = None
+                        # Parking baseline starts at the completed trip endpoint, not while driving.
+                        if not explicit:
+                            self.park_km, self.park_floor_soc = km, soc
         elif stopped_signal and km is not None and self.correction_start is not None:
             if self.correction_until is not None and now <= self.correction_until:
                 self.last_trip_km = max(self.last_trip_km or 0, km-self.correction_start)
@@ -594,9 +640,10 @@ class Tracker:
         """One coherent current/last trip view; don't change the persistent history."""
         drop = None
         price_source = None
-        if self.trip_start_at is not None:
+        current_distance = km-self.trip_start_km if valid(km) and valid(self.trip_start_km) and km>=self.trip_start_km else None
+        if self.trip_start_at is not None and (self.off_since is None or (valid(current_distance) and current_distance > 0)):
             phase = "finishing" if self.off_since is not None else "active"
-            distance = km-self.trip_start_km if valid(km) and valid(self.trip_start_km) and km>=self.trip_start_km else None
+            distance = current_distance
             seconds = max(0,(self.off_since if self.off_since is not None else now)-self.trip_start_at)
             endpoint = self.trip_stop_soc if self.off_since is not None else soc
             energy = None
@@ -605,7 +652,7 @@ class Tracker:
                 drop=self.trip_start_soc-endpoint
                 energy=drop*self.capacity_kwh/100
             allocation=ledger.preview_trip(self.ledger,self.trip_start_at,self.trip_start_soc,endpoint,self.capacity_kwh,distance,energy) if electric_only else None
-        elif self.last_trip_km is not None:
+        elif valid(self.last_trip_km) and self.last_trip_km > 0:
             phase="complete"
             distance,seconds=self.last_trip_km,self.last_trip_seconds
             energy=self.last_trip_kwh if electric_only else None

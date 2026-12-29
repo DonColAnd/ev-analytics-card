@@ -205,7 +205,11 @@ class RangeLearner:
             self._distance_temperature(km, temperature)
         if previous_trip and not active_trip:
             start_soc = before.get("trip_start_soc")
-            if tracker.last_trip_km is not None and tracker.last_trip_km > 0:
+            # A stationary candidate can be discarded without changing the last
+            # trip. Do not copy that old record into pending/learning again.
+            new_completion = ("last_trip_id" not in before or
+                              getattr(tracker, "last_trip_id", None) != before["last_trip_id"])
+            if new_completion and tracker.last_trip_km is not None and tracker.last_trip_km > 0:
                 if hasattr(tracker, "last_trip_soc_drop"):
                     drop = tracker.last_trip_soc_drop
                     qualified = drop is not None
