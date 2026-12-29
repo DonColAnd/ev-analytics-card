@@ -446,6 +446,27 @@ class TrackerTests(unittest.TestCase):
         self.assertIsNone(result["last_charge_cost"])
         self.assertIsNone(result["last_charge_grid"])
 
+    def test_phev_without_capacity_keeps_confirmed_soc_gain_without_fabricated_kwh(self):
+        self.t=Tracker(capacity_kwh=None)
+        def sample(t, soc, **kw):
+            return self.t.observe(now=t, km=700, soc=soc, ignition=False,
+                                  electric_only=False, other_price=.5, **kw)
+        sample(100, 25, charging=False, plug=False)
+        out=sample(110, 30, charging=False, plug=False)
+        self.assertEqual(out["charge_history"],0)  # no PHEV SOC-only inference
+        sample(120, 30, charging=True, plug=True)
+        out=sample(220, 70, charging=True, plug=True)
+        self.assertEqual(out["charge_history"],1)
+        record=out["charges"][0]
+        self.assertEqual((record["start_soc"],record["end_soc"]),(30,70))
+        for key in ("stored_kwh","estimated_grid_kwh","estimated_cost","tariff_cost","capacity_kwh"):
+            self.assertIsNone(record[key])
+        sample(230,70,charging=False,plug=False)
+        self.t.observe(now=240,km=700,soc=70,ignition=True,electric_only=False,charging=False,plug=False)
+        self.assertEqual(len(self.t.charge_history),1)
+        self.assertEqual(self.t.charge_history[0]["status"],"closed")
+        self.assertFalse(self.t.ledger)
+
     def test_hybrid_mixed_trips_never_infer_electric_energy_or_charging_from_soc(self):
         def sample(t,km,soc,on=False,**kw):
             return self.t.observe(now=t,km=km,soc=soc,ignition=on,electric_only=False,**kw)

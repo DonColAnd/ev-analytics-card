@@ -316,3 +316,34 @@ they are not retroactively charged to a completed trip.
 **Alpha 23:** The Car overview keeps distance, consumption and cost compact, with only duration, total cost and an explicit estimate label where required. Raw SOC, previous-trip reference, tariff/mix coverage and modeled versus raw costs remain in Insights → Trips. Tap a trip KPI to open the corresponding Home Assistant entity history; the new current-or-last-trip numeric sensors record the displayed values from installation onward, including model estimates where applicable. Existing raw trip sensors, stored records and cost ledger are unchanged. Odometer and temperature values also open their existing entity dialogs. The map history selector updates the existing native map in place (with a reserved map footprint for older implementations) rather than removing the card or scrolling the dashboard.
 
 **Alpha 24:** Tap the battery bar, range, lock/doors/windows/cable status, and supported hybrid fuel bar/range to inspect their corresponding Home Assistant entities. These actions open the native entity dialog only; they never execute a vehicle command. Trip cost in Car shows only the cost per 100 km; total costs remain available in Insights. The KPI labels are aligned at the top.
+
+
+### Native vehicle signals — no manually created helpers
+
+EV Analytics accepts binary entities **and raw status sensors** for ready/ignition,
+charging, cable connection and vehicle-specific phone connection. In the setup
+wizard select the original entity from your vehicle integration. Common states
+such as FordPass `CHARGING`, `CHARGINGAC`, `NOT_READY`, `CONNECTED` and
+`DISCONNECTED` are normalized internally. For other vendors enter both
+comma-separated custom active and inactive states if needed; unrecognized or
+unavailable states remain unknown. EV Analytics automatically exposes the
+normalized status as a read-only binary sensor on the corresponding vehicle.
+No separate template sensor or automation is required.
+
+For a Ford Kuga PHEV, select the original vehicle ready, EV charging status,
+EV plug status, SOC and odometer entities, and optionally the original vehicle
+charging power in **Vehicle dashboard**. If the charging status is unknown,
+confirmed connected cable plus genuine vehicle-specific charging power over
+100 W can support detection; a known inactive status overrides a potentially
+stale power value. Never select shared wallbox power here. A plug alone or a
+hybrid's SOC increase alone is not evidence of charging. FordPass-only records
+can represent home or public charging; they do not prove location. EVCC
+configuration and control are independent.
+
+Select usable battery capacity when known to estimate battery energy from the
+SOC gain. If a PHEV's usable capacity is unknown, confirmed charging records with
+a positive SOC gain retain the SOC endpoints, while kWh and cost remain unknown.
+No fictitious battery capacity or zero-cost record is generated. Existing
+binary mappings continue to work; reconfigure to raw entities without
+manually creating helpers. Completed histories remain intact when changing the
+ready-status source (an incomplete trip is reset).

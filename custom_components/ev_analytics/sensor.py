@@ -137,6 +137,11 @@ class EVSensor(SensorEntity):
             sources.update({key: key for key in DASHBOARD_FIELDS if key != "display_lock" and not key.startswith("evcc_")})
             attrs["ev_analytics_sources"] = {key: self.runtime.data[source]
                 for key, source in sources.items() if self.runtime.data.get(source)}
+            for key in self.runtime.normalized_signals():
+                eid = er.async_get(self.runtime.hass).async_get_entity_id(
+                    "binary_sensor", DOMAIN, f"{self.runtime.entry.entry_id}_signal_{key}")
+                if eid:
+                    attrs["ev_analytics_sources"][key] = eid
             identity = {key: self.runtime.data.get(source) for key,source in {
                 "vehicle":"evcc_vehicle","value":"evcc_vehicle_value","charging":"evcc_charging","connected":"evcc_connected",
                 "cost":"evcc_session_cost","rate":"evcc_session_rate","power":"evcc_power","energy":"evcc_session_energy",

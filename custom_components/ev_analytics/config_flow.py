@@ -8,6 +8,7 @@ from .const import (
     EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
 from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
+from .signal_states import mapping_valid
 from .dashboard import DASHBOARD_FIELDS, uploaded_image_url, valid_local_image
 from .polling import polling_target, interval_targets, _number_in_source_unit, _supports
 from .sync_polling import valid_sync_action
@@ -46,12 +47,20 @@ CORE = {
     vol.Optional(SOC): entity("sensor"),
     vol.Required(VEHICLE_TYPE, default=BATTERY_EV): select((BATTERY_EV, "Battery electric (BEV)"),
         (PLUG_IN_HYBRID, "Plug-in hybrid (PHEV)"), (HYBRID, "Hybrid without a plug (HEV)")),
-    vol.Required(IGNITION): entity("binary_sensor", "input_boolean"),
+    vol.Required(IGNITION): entity("binary_sensor", "input_boolean", "sensor", "select", "input_select"),
+    vol.Optional("ignition_active_states"): selector.TextSelector(),
+    vol.Optional("ignition_inactive_states"): selector.TextSelector(),
 }
 OPTIONAL = {
-    vol.Optional(CHARGING): entity("binary_sensor", "input_boolean"),
-    vol.Optional(PHONE): entity("binary_sensor", "input_boolean"),
-    vol.Optional(PLUG): entity("binary_sensor", "input_boolean"),
+    vol.Optional(CHARGING): entity("binary_sensor", "input_boolean", "sensor", "select", "input_select"),
+    vol.Optional("charging_active_states"): selector.TextSelector(),
+    vol.Optional("charging_inactive_states"): selector.TextSelector(),
+    vol.Optional(PHONE): entity("binary_sensor", "input_boolean", "sensor", "select", "input_select"),
+    vol.Optional("phone_active_states"): selector.TextSelector(),
+    vol.Optional("phone_inactive_states"): selector.TextSelector(),
+    vol.Optional(PLUG): entity("binary_sensor", "input_boolean", "sensor", "select", "input_select"),
+    vol.Optional("plug_active_states"): selector.TextSelector(),
+    vol.Optional("plug_inactive_states"): selector.TextSelector(),
     vol.Optional(FACTORY_RANGE): entity("sensor"),
     vol.Optional(OUTDOOR_TEMP): entity("sensor"),
     vol.Optional(LOCATION): entity("device_tracker", "sensor", "person"),
@@ -133,7 +142,7 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             schema.pop(FACTORY_RANGE, None)
             schema.update({vol.Optional(k): entity("sensor") for k in HYBRID_FIELDS})
         if self._mode() == HYBRID:
-            for k in (CHARGING, PLUG, EVCC_CHARGING, EVCC_CONNECTED, EVCC_VEHICLE, EVCC_VALUE,
+            for k in (CHARGING, PLUG, "charging_active_states", "charging_inactive_states", "plug_active_states", "plug_inactive_states", EVCC_CHARGING, EVCC_CONNECTED, EVCC_VEHICLE, EVCC_VALUE,
                       EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE):
                 schema.pop(k, None)
         return schema
@@ -153,6 +162,8 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             return self._form(step, CORE)
         if not user_input["name"].strip():
             return self._form(step, CORE, {"name": "required"}, user_input)
+        if not mapping_valid(user_input.get("ignition_active_states"), user_input.get("ignition_inactive_states")):
+            return self._form(step, CORE, {"ignition_active_states": "invalid_signal_states"}, user_input)
         kind = user_input.get(VEHICLE_TYPE, BATTERY_EV)
         if kind == BATTERY_EV and not user_input.get(SOC):
             return self._form(step, CORE, {SOC: "required"}, user_input)
@@ -170,6 +181,11 @@ class EVAnalyticsConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         if user_input is None:
             return self._form("optional", schema)
         data = {k: v for k, v in user_input.items() if isinstance(v, str) and v.strip()}
+        for signal in (CHARGING, PHONE, PLUG):
+            a, b = f"{signal}_active_states", f"{signal}_inactive_states"
+            if a in data or b in data:
+                if not data.get(signal) or not mapping_valid(data.get(a), data.get(b)):
+                    return self._form("optional", schema, {a: "invalid_signal_states"}, user_input)
         if self._mode() != BATTERY_EV:
             if data.get("electric_range") and data.get("electric_range")==data.get("fuel_range"):
                 return self._form("optional", schema, {"fuel_range":"different_entities"}, user_input)

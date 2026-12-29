@@ -18,6 +18,7 @@ from .const import (
     EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
 from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
+from .signal_states import normalize, charging_status, SIGNAL_KEYS
 from .tracker import Tracker, valid, reported_fuel_percent, display_trip_metrics
 from . import cost_ledger
 from .range_learning import RangeLearner, outside_celsius
@@ -26,7 +27,7 @@ from .polling_policy import POLL_ENABLED, POLL_MODE, POLL_LAYOUT
 from .sync_polling import SyncPollingController
 from .sync_policy import POLL_ACTIONS
 
-PLATFORMS = [Platform.SENSOR]
+PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 CARD_URL = "/ev_analytics/ev-analytics-card.js"
 EVCC_PV_SHARE = "evcc_pv_share"
 
@@ -58,9 +59,26 @@ class Runtime:
 
     def switch(self, name):
         state = self.state(name)
-        if state and state.state in ("on", "off"):
-            return state.state == "on"
-        return None
+        result = normalize(name, state.state if state else None,
+                           self.data.get(f"{name}_active_states"),
+                           self.data.get(f"{name}_inactive_states"))
+        if name == CHARGING and self.data.get(CHARGING, "").split(".")[0] in ("sensor", "select", "input_select", ""):
+            power = self.state("charge_power")
+            result = charging_status(result, self.switch(PLUG), self.switch(IGNITION),
+                                     power.state if power else None,
+                                     power.attributes.get("unit_of_measurement") if power else None,
+                                     use_power=True)
+        return result
+
+    def normalized_signals(self):
+        # Expose integration-owned, read-only binary entities for native enum
+        # inputs or a charge-power fallback. Existing binary mappings stay intact.
+        keys = [key for key in SIGNAL_KEYS if self.data.get(key) and
+                (self.data[key].split(".")[0] not in ("binary_sensor", "input_boolean")
+                 or self.data.get(f"{key}_active_states") or self.data.get(f"{key}_inactive_states"))]
+        if self.vehicle_type != HYBRID and not self.data.get(CHARGING) and self.data.get("charge_power") and self.data.get(PLUG):
+            keys.append(CHARGING)
+        return keys
 
     def number(self, name):
         state = self.state(name)
@@ -175,7 +193,7 @@ class Runtime:
             except (ValueError, TypeError):
                 pass
         values = self.tracker.observe(
-            now=now, km=km, soc=soc if self.electric_only or self.data.get(CAPACITY) else None, ignition=self.switch(IGNITION),
+            now=now, km=km, soc=soc if self.vehicle_type!=HYBRID else None, ignition=self.switch(IGNITION),
             phone=self.switch(PHONE) is True or (self.poller is not None and self.poller.phone() is True),
             charging=charging,
             wall_charging=wall_charging, wall_connected=self.switch(EVCC_CONNECTED),
@@ -239,7 +257,7 @@ class Runtime:
                       odometer_updated=odo_state.last_updated.isoformat() if odo_state and km is not None else None,
                       soc_updated=soc_state.last_updated.isoformat() if soc_state and soc is not None else None,
                       vehicle=self.vehicle_type, soc=soc, odometer=km, factory_range=self.number(FACTORY_RANGE),
-                      full_range=full_range, expected_consumption=round(100*self.tracker.capacity_kwh/full_range,2), uses_fallback=estimate is None and reference is None and aggregate is None,
+                      full_range=full_range, expected_consumption=round(100*self.tracker.capacity_kwh/full_range,2) if self.electric_only else None, uses_fallback=estimate is None and reference is None and aggregate is None,
                       range_basis=basis or ("since_charge" if reference else "starting_value"),
                       soc_resolution=self.learner.soc_resolution if self.electric_only else None,
                       last_charge_full_range=reference, learned_ranges=len(self.learner.training_samples),
@@ -250,6 +268,7 @@ class Runtime:
             for key in ("range","full_range","expected_consumption","range_basis","driving_energy",
                         "trip_consumption","trip_cost","trip_energy"):
                 values[key] = None
+        values.update({f"signal_{key}": self.switch(key) for key in self.normalized_signals()})
         if self.poller is not None:
             values.update(self.poller.diagnostics())
         if before != asdict(self.tracker) or before_learning != asdict(self.learner):
@@ -384,11 +403,14 @@ async def async_setup_entry(hass, entry):
         if last_kind in (BATTERY_EV, PLUG_IN_HYBRID, HYBRID):
             mode_archive[last_kind] = saved
         saved = mode_archive.pop(kind, {})
-    if (saved.get("source_odometer"), saved.get("source_soc"), saved.get("source_ignition")) != (
-        entry.data[ODOMETER], entry.data.get(SOC), entry.data[IGNITION]
-    ):
+    if (saved.get("source_odometer"), saved.get("source_soc")) != (entry.data[ODOMETER], entry.data.get(SOC)):
         saved = {}
-    tracker = Tracker.from_store(saved.get("data"), entry.data.get(FALLBACK,304), entry.data.get(CAPACITY,1))
+    ready_source_changed = bool(saved) and saved.get("source_ignition") != entry.data[IGNITION]
+    tracker = Tracker.from_store(saved.get("data"), entry.data.get(FALLBACK,304), entry.data.get(CAPACITY) if kind != BATTERY_EV else entry.data.get(CAPACITY,74.8))
+    # A legacy PHEV without configured capacity used a placeholder. Never
+    # retroactively calculate from that placeholder for an open session.
+    if kind == PLUG_IN_HYBRID and not entry.data.get(CAPACITY) and tracker.charge_session:
+        tracker.charge_session.update(capacity=None, tariff_known=False)
     # Measurement source edits must not end a physical charging session.
     # An actual EVCC identity/mode change remains an accounting boundary.
     reconfigured = tracker.reconfigure_charge_sources(
@@ -399,18 +421,19 @@ async def async_setup_entry(hass, entry):
         rate_changed=saved.get("rate_source") != entry.data.get(EVCC_SESSION_RATE),
         pv_changed=saved.get("pv_source") != entry.data.get(EVCC_PV_SHARE),
     )
-    if switching:
+    if switching or ready_source_changed:
         tracker.trip_start_at = tracker.trip_start_km = tracker.trip_start_soc = None
         tracker.off_since = tracker.trip_stop_soc = tracker.correction_start = tracker.correction_until = None
         tracker.park_km = tracker.park_floor_soc = None
     learner = RangeLearner.from_store(saved.get("learning"), saved.get("temperature_source") == entry.data.get(OUTDOOR_TEMP))
     runtime = entry.runtime_data = Runtime(hass, entry, store, tracker, learner, mode_archive)
     runtime.refresh()
-    if switching or reconfigured:
+    if switching or reconfigured or ready_source_changed:
         await store.async_save(runtime.snapshot())
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     hass.data[DOMAIN][entry.entry_id] = runtime
-    entries = {entry.data[k] for k in (*SIGNALS, EVCC_PV_SHARE, *HYBRID_FIELDS) if entry.data.get(k)}
+    async_dispatcher_send(hass, runtime.signal)
+    entries = {entry.data[k] for k in (*SIGNALS, EVCC_PV_SHARE, "charge_power", *HYBRID_FIELDS) if entry.data.get(k)}
     entry.async_on_unload(async_track_state_change_event(hass, entries, runtime.refresh))
     entry.async_on_unload(async_track_time_interval(hass, runtime.refresh, timedelta(seconds=30)))
     if runtime.poller is not None:

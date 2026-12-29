@@ -9,13 +9,17 @@
           "odometer": "Odometer",
           "soc": "Battery state of charge",
           "ignition": "Vehicle on / ready to drive",
-          "vehicle_type": "Powertrain"
+          "vehicle_type": "Powertrain",
+          "ignition_active_states": "Vehicle on / ready to drive — custom active states (optional)",
+          "ignition_inactive_states": "Vehicle on / ready to drive — custom inactive states (optional)"
         },
         "data_description": {
           "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
           "soc": "0–100 percent, not 0–1.",
           "ignition": "On when this vehicle is running or ready to drive.",
-          "vehicle_type": "Hybrids display separate vehicle-reported ranges; EV-only range learning is not used."
+          "vehicle_type": "Hybrids display separate vehicle-reported ranges; EV-only range learning is not used.",
+          "ignition_active_states": "Leave both fields empty for built-in binary and common vehicle enum states, including FordPass. Otherwise enter exact comma-separated states (case-insensitive).",
+          "ignition_inactive_states": "Required together with custom active states. Unknown/unavailable values are never treated as active or inactive."
         }
       },
       "reconfigure": {
@@ -26,13 +30,17 @@
           "odometer": "Odometer",
           "soc": "Battery state of charge",
           "ignition": "Vehicle on / ready to drive",
-          "vehicle_type": "Powertrain"
+          "vehicle_type": "Powertrain",
+          "ignition_active_states": "Vehicle on / ready to drive — custom active states (optional)",
+          "ignition_inactive_states": "Vehicle on / ready to drive — custom inactive states (optional)"
         },
         "data_description": {
           "odometer": "Lifetime odometer, not a trip counter. Use km or mi.",
           "soc": "0–100 percent, not 0–1.",
           "ignition": "On when this vehicle is running or ready to drive.",
-          "vehicle_type": "Hybrids display separate vehicle-reported ranges; EV-only range learning is not used."
+          "vehicle_type": "Hybrids display separate vehicle-reported ranges; EV-only range learning is not used.",
+          "ignition_active_states": "Leave both fields empty for built-in binary and common vehicle enum states, including FordPass. Otherwise enter exact comma-separated states (case-insensitive).",
+          "ignition_inactive_states": "Required together with custom active states. Unknown/unavailable values are never treated as active or inactive."
         }
       },
       "optional": {
@@ -57,7 +65,13 @@
           "electric_range": "Reported electric range",
           "fuel_range": "Reported combustion range",
           "fuel_level": "Fuel level",
-          "fuel_consumption": "Reported fuel consumption in L/100 km"
+          "fuel_consumption": "Reported fuel consumption in L/100 km",
+          "charging_active_states": "Vehicle charging — custom active states (optional)",
+          "charging_inactive_states": "Vehicle charging — custom inactive states (optional)",
+          "plug_active_states": "Vehicle cable plugged in — custom active states (optional)",
+          "plug_inactive_states": "Vehicle cable plugged in — custom inactive states (optional)",
+          "phone_active_states": "Phone connected to this car — custom active states (optional)",
+          "phone_inactive_states": "Phone connected to this car — custom inactive states (optional)"
         },
         "data_description": {
           "phone": "Only select a signal specific to this car, not a phone that also connects to other cars.",
@@ -70,7 +84,15 @@
           "evcc_session_cost": "Map EVCC sessionPrice, with the same currency as Home Assistant. Not a lifetime total.",
           "evcc_session_rate": "Map EVCC sessionPricePerKWh, with currency/kWh units. The last matched update is stored.",
           "electric_range": "Use the dedicated range, not a combined range. Choose a sensor in km or mi.",
-          "fuel_range": "Use the dedicated range, not a combined range. Choose a sensor in km or mi."
+          "fuel_range": "Use the dedicated range, not a combined range. Choose a sensor in km or mi.",
+          "charging_active_states": "Leave both fields empty for built-in binary and common vehicle enum states, including FordPass. Otherwise enter exact comma-separated states (case-insensitive).",
+          "charging_inactive_states": "Required together with custom active states. Unknown/unavailable values are never treated as active or inactive.",
+          "plug_active_states": "Leave both fields empty for built-in binary and common vehicle enum states, including FordPass. Otherwise enter exact comma-separated states (case-insensitive).",
+          "plug_inactive_states": "Required together with custom active states. Unknown/unavailable values are never treated as active or inactive.",
+          "phone_active_states": "Leave both fields empty for built-in binary and common vehicle enum states, including FordPass. Otherwise enter exact comma-separated states (case-insensitive).",
+          "phone_inactive_states": "Required together with custom active states. Unknown/unavailable values are never treated as active or inactive.",
+          "charging": "Select a vehicle binary or raw charging-status sensor (e.g. FordPass). Cable connection alone does not establish active charging.",
+          "plug": "Select a vehicle cable connection binary or raw plug-status sensor (e.g. FordPass)."
         }
       },
       "calibration": {
@@ -189,7 +211,7 @@
           "image_upload": "Choose the image from your device; it is stored by Home Assistant.",
           "interior_image_upload": "Choose an overhead view (front of the car at the top).",
           "climate_control": "Select the actual climate entity or switch for your car, not an unrelated device.",
-          "charge_power": "Vehicle-specific power only; use the dedicated EVCC field for a shared wallbox.",
+          "charge_power": "Vehicle-specific power only. For native enum signals or an absent charging sensor, confirmed cable-connected vehicle power above 100 W can support detection when the status is unknown; never select a shared wallbox.",
           "evcc_power": "Choose the loadpoint power for the same EVCC selected-vehicle entity configured earlier.",
           "evcc_pv_share": "Use the EVCC session solar percentage, not instantaneous site-wide PV power.",
           "charge_error": "Map a binary fault which is on when charging has failed.",
@@ -245,7 +267,8 @@
       "sync_timestamp_required": "Remote Sync requires a vehicle-data timestamp sensor.",
       "confirm_sync_only": "Confirm that these actions only synchronize the selected vehicle and other sync automations are disabled.",
       "invalid_sync_action": "Choose an enabled sync button from the same vehicle or an explicitly vehicle-specific script.",
-      "duplicate_sync_actions": "Another EV Analytics vehicle already controls one of these sync actions."
+      "duplicate_sync_actions": "Another EV Analytics vehicle already controls one of these sync actions.",
+      "invalid_signal_states": "Provide both comma-separated active and inactive values without overlap or unknown/unavailable states."
     },
     "abort": {
       "reconfigure_successful": "Vehicle setup updated."

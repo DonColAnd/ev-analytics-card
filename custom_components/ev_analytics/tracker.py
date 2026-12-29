@@ -56,7 +56,7 @@ def display_trip_metrics(display, electric_only):
 @dataclass
 class Tracker:
     fallback_km: float = 304.0
-    capacity_kwh: float = 74.8
+    capacity_kwh: float | None = 74.8
     last_soc: float | None = None
     ref_km: float | None = None
     ref_soc: float | None = None
@@ -124,13 +124,15 @@ class Tracker:
         """Derived accounting, not an EVCC invoice. All costs keep their currency."""
         gain = session["end_soc"] - session["start_soc"] if (
             session["start_soc"] is not None and session["end_soc"] is not None) else None
-        stored = gain * session["capacity"] / 100 if gain is not None and gain > 0 else None
+        stored = gain * session["capacity"] / 100 if gain is not None and gain > 0 and valid(session.get("capacity"),1,200) else None
         meter = session["meter_delta"] if session["meter_good"] and session["meter_delta"] > 0 else None
         estimated_grid = stored / session["efficiency"] if stored is not None and session["efficiency"] else None
         # Observed meter energy can omit the first/last interval; never call it a full bill.
         # The complete-session cost is always an estimate even when meter data exists.
         cost = estimated_grid * session["price"] if estimated_grid is not None and session["price"] is not None else None
-        if stored is None and meter is None and session.get("evcc_reported_cost") is None:
+        confirmed_soc_gain = (not valid(session.get("capacity"),1,200) and valid(gain,.001)
+                              and session["source"] in ("vehicle","evcc"))
+        if stored is None and meter is None and session.get("evcc_reported_cost") is None and not confirmed_soc_gain:
             return None
         return {"record_id": session["record_id"], "start": session["start"], "start_exact":session.get("start_exact",session["start"]), "end": session["end"], "km": session["km"],
                 "source": session["source"], "status": session["status"],
@@ -164,7 +166,7 @@ class Tracker:
         self.charge_seq=max(round(now*1000),self.charge_seq+1)
         self.charge_session = {"record_id":self.charge_seq,"start": round(now), "end": round(now), "km": km,
             "source": source, "status": "observed", "start_soc": baseline, "end_soc": baseline, "start_exact":now,
-            "tariff_soc":baseline,"tariff_rate":price,"tariff_cost":0.0,"tariff_known":True,
+            "tariff_soc":baseline,"tariff_rate":price,"tariff_cost":0.0,"tariff_known":valid(self.capacity_kwh,1,200),
             "meter_last": meter if source == "evcc" else None, "meter_good": source == "evcc" and meter is not None,
             "meter_delta": 0.0, "meter_partial":source=="evcc" and meter is None, "capacity": self.capacity_kwh, "efficiency": efficiency,
             "price": price, "currency": currency, "wall_unplugged": False, "plug_unplugged": False,
@@ -315,7 +317,7 @@ class Tracker:
             elif soc>last:
                 previous=session.get("tariff_rate")
                 efficiency=session.get("efficiency")
-                if not valid(previous,-10,10) or not valid(efficiency,.5,1) or session.get("currency")!=currency:
+                if not valid(previous,-10,10) or not valid(efficiency,.5,1) or not valid(session.get("capacity"),1,200) or session.get("currency")!=currency:
                     session["tariff_known"]=False
                 elif session["tariff_known"]:
                     session["tariff_cost"]+=(soc-last)*session["capacity"]/100/efficiency*previous
