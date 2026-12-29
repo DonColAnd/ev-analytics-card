@@ -9,9 +9,12 @@ customElements.define("ha-card",class extends HTMLElement {connectedCallback(){t
 window.loadCardHelpers = async () => ({createCardElement(config) {
   const el=document.createElement("div");
   if(config.type==="map"){
+    el.setConfig=next=>{config=next;renderMap();};
+    const renderMap=()=>{
     // Synthetic schematic only: no tile provider or real GPS coordinates.
     el.style.cssText="display:grid;place-items:center;aspect-ratio:4/3;background:#dce7df;color:#33483c;position:relative;overflow:hidden";
     el.innerHTML=`<svg viewBox="0 0 360 270" style="position:absolute;inset:0;width:100%;height:100%" aria-hidden="true"><rect width="360" height="270" fill="#dce7df"/><path d="M0 25L360 210M-30 215L360 78M50 0L260 270M120 270L340 0M0 147L360 147" stroke="#fff" stroke-width="12" fill="none"/><path d="M0 25L360 210M-30 215L360 78M50 0L260 270M120 270L340 0M0 147L360 147" stroke="#b5c8bb" stroke-width="1" fill="none"/>${config.hours_to_show?'<path d="M40 190L130 158L206 147L250 84L308 31" stroke="#4e9ad5" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>':''}<circle cx="308" cy="31" r="10" fill="#4e9ad5" stroke="white" stroke-width="3"/></svg><span style="position:relative;background:#fffD;border-radius:20px;padding:8px 12px;font-size:12px">Demo map · ${config.hours_to_show?config.hours_to_show+" h":"Current position"} · synthetic</span>`;
+    };renderMap();
   }else el.textContent="Recorder history chart appears here in Home Assistant.";
   return el;
 }});
@@ -42,6 +45,12 @@ Object.assign(hass.states,{
   "lock.demo_car":sensor("locked"),"climate.demo_cabin":sensor("heat"),"switch.demo_seat":sensor("on"),
   "sensor.demo_consumption":sensor(27.5,"kWh/100 km"),"sensor.demo_charge_history":{state:"1",attributes:{charges:[{record_id:1797500000000,start:1797500000,end:1797500010,source:"soc_inferred",start_soc:70,end_soc:80,stored_kwh:7.48,estimated_grid_kwh:8.31,estimated_cost:4.9,currency:"EUR",price_per_kwh:.59,price_source:"manual"}]}}
 });
+Object.assign(hass.states,{
+ "sensor.demo_trip_distance":sensor(8,"km"),"sensor.demo_trip_duration":sensor(17,"min"),
+ "sensor.demo_trip_consumption":sensor(20.9,"kWh/100 km"),"sensor.demo_trip_cost_rate":sensor(8.95,"EUR/100 km")
+});
+for(const [id,key] of [["sensor.demo_trip_distance","display_trip_distance"],["sensor.demo_trip_duration","display_trip_duration"],["sensor.demo_trip_consumption","display_trip_consumption"],["sensor.demo_trip_cost_rate","display_trip_cost_rate"]])attach(id,key);
+hass.states["sensor.trip_log"].attributes.display_trip={phase:"complete",km:8,min:17,consumption:18.7,estimated_consumption:20.9,estimated_trip_cost:.64,estimated_trip_cost_per_100km:8.01,estimated_trip_currency:"EUR",estimated_trip_cost_basis:"partial_mix",estimated_trip_price_coverage:45,reference_consumption:20.9,reference_km:75};
 attach("sensor.demo_since","since_charge");attach("sensor.demo_consumption","expected_consumption");attach("sensor.demo_charge_history","charge_history");
 for(const [id,key] of [["sensor.ford_battery","soc"],["sensor.ford_range","range"],["sensor.ford_odometer","odometer"]])attach(id,key,"Ford Kuga","ford");
 hass.states["sensor.battery"].attributes.ev_analytics_sources={lock:"binary_sensor.demo_lock",plug:"binary_sensor.demo_plug",charging:"binary_sensor.demo_charge",location:"device_tracker.demo_byd"};
@@ -55,11 +64,22 @@ for (const [type,cfg] of demo){const card=document.createElement(type);card.setC
 <script type="module">
 // Browser layout smoke check using the actual card and the synthetic map helper.
 if(new URLSearchParams(location.search).has("layoutcheck")){
- const card=document.querySelector("ev-vehicle-studio"),width=Number(new URLSearchParams(location.search).get("cardwidth"));if(width>0)document.querySelector("main").style.maxWidth=width+"px";await new Promise(r=>requestAnimationFrame(r));
+ try {
+ const card=document.querySelector("ev-vehicle-studio"),width=Number(new URLSearchParams(location.search).get("cardwidth"));if(width>0)document.querySelector("main").style.maxWidth=width+"px";await new Promise(r=>setTimeout(r,80));
  const view=card.locationView,area=card.mapArea,box=area.getBoundingClientRect(),native=view.slot.getBoundingClientRect(),select=view.select.getBoundingClientRect();
  const initial=(!width||card.getBoundingClientRect().width<=width+1)&&view.hours===8&&view.mapCard&&card.central.contains(area)&&native.width>0&&native.height>0&&native.right<=box.right+1&&select.right<=box.right+1&&select.height>=44;
- view.select.value="24";view.select.dispatchEvent(new Event("change"));await new Promise(r=>requestAnimationFrame(r));
+ const map=view.mapCard,initialHeight=native.height;
+ view.select.scrollIntoView({block:"center"});await new Promise(r=>setTimeout(r,80));
+ const scroll=window.scrollY;
+ let bubble=0;document.addEventListener("change",()=>bubble++);
+ view.select.value="24";view.select.dispatchEvent(new Event("change",{bubbles:true,composed:true}));await new Promise(r=>setTimeout(r,80));
+ const stable=view.mapCard===map&&Math.abs(view.slot.getBoundingClientRect().height-initialHeight)<1&&Math.abs(window.scrollY-scroll)<1&&bubble===0;
+ let clicked=null;card.addEventListener("hass-more-info",e=>clicked=e.detail.entityId);
+ card.idleInfo.querySelector("button.sd-kpi")?.click();
+ document.body.dataset.historyclick=clicked==="sensor.demo_trip_distance"?"pass":"fail";
+ document.body.dataset.scrollcheck=stable?"pass":"fail";
  document.body.dataset.cardWidth=String(card.getBoundingClientRect().width);
- document.body.dataset.layoutcheck=initial&&view.hours===24&&view.mapCard.textContent.includes("24 h")?"pass":"fail";
+ document.body.dataset.layoutcheck=initial&&stable&&view.hours===24&&view.mapCard.textContent.includes("24 h")?"pass":"fail";
+ }catch(error){document.body.dataset.layoutcheck="error: "+error.message;}
 }
 </script>

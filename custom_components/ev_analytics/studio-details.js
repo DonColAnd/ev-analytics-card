@@ -66,7 +66,7 @@ const DE={
  "Cold / warm comparison":"Kalt-/Warmvergleich","Cold":"Kalt","Warm":"Warm","Comparable trip distances only. Cold: up to 5 °C. Warm: 15 °C and above.":"Nur ähnliche Fahrtstrecken. Kalt: bis 5 °C. Warm: ab 15 °C.",
  "This period needs at least three cold and three warm trips of a similar distance.":"Für den Vergleich braucht es im Zeitraum mindestens drei kalte und drei warme Fahrten ähnlicher Länge.",
  "Range forecast":"Reichweitenprognose","Range at 100%":"Reichweite bei 100 %","Predicted use":"Verbrauchsprognose","Why this range?":"Warum diese Reichweite?",
- "SOC-based raw readings":"SOC-Rohwerte","Raw SOC estimate":"SOC-Rohschätzung","Provisional range from aggregated trips":"Vorläufige Reichweite aus zusammengefassten Fahrten",
+ "SOC-based raw readings":"SOC-Rohwerte","Raw SOC estimate":"SOC-Rohschätzung","Model estimated consumption":"Modellierter Verbrauch","Raw cost per 100 km":"Rohkosten pro 100 km","Modeled cost per 100 km":"Modellierte Kosten pro 100 km","Provisional range from aggregated trips":"Vorläufige Reichweite aus zusammengefassten Fahrten",
  "Previous driving average":"Ø vorherige Fahrten","Reference is based on earlier completed trips, not a measurement of this trip.":"Vergleichswert aus früheren abgeschlossenen Fahrten, keine Messung dieser Fahrt.","Consumption is uncertain due to SOC resolution.":"Verbrauch ist ungenau: Die Akkustandsauflösung ist zu grob.","Provisional range":"Vorläufige Reichweite",
  "Learning samples":"Lernfahrten","Similar-temperature samples":"Fahrten bei ähnlicher Temperatur","Charge reference":"Ladereferenz",
  "EVCC session":"EVCC-Ladevorgang","Other charging":"Ladung ohne EVCC","In progress":"Läuft noch","Battery gain (estimated)":"Akku-Zuwachs (geschätzt)",
@@ -237,7 +237,29 @@ export function studioDetails(owner,d,onCharging=null){
   for(const x of bands){compare.append(hint(f(x.low)+"–"+f(x.high)+" km"),grid([["Cold",format(x.cold,"kWh/100 km",1)+" · "+x.coldCount+" "+t("trips")],["Warm",format(x.warm,"kWh/100 km",1)+" · "+x.warmCount+" "+t("trips")]]));}
   panel.replaceChildren(graph,...(quick.children.length?[quick]:[]),compare,range(),hint("Limited to the last 40 retained trips and 40 charging records."));
  }
+ function activeTrip(){
+  const d=current.display;
+  if(!d||!["active","finishing"].includes(d.phase))return null;
+  const box=fold("active-trip",d.phase==="active"?"Current trip":"Finishing trip");
+  const values=[["Distance",format(nz(d.km),"km",1)],["Duration",format(nz(d.min),"min",0)]];
+  if(current.type==="bev"){
+   const raw=nz(d.consumption),model=nz(d.estimated_consumption),ref=nz(d.reference_consumption),refKm=nz(d.reference_km);
+   if(raw!==null)values.push(["Raw SOC estimate",format(raw,"kWh/100 km",1)]);
+   if(model!==null)values.push(["Model estimated consumption",format(model,"kWh/100 km",1)]);
+   if(ref!==null&&positive(refKm))values.push(["Previous driving average",format(ref,"kWh/100 km",1)+" · "+format(refKm,"km",0)]);
+   const actual=nz(d.cost_per_100km),rough=nz(d.estimated_trip_cost_per_100km);
+   const rawCost=actual??rough,currency=(actual!==null?d.currency:d.estimated_trip_currency)??current.currency;
+   if(rawCost!==null){
+     values.push(["Raw cost per 100 km",money(rawCost,currency)]);
+     if(model!==null&&positive(raw))values.push(["Modeled cost per 100 km","≈ "+money(rawCost*model/raw,currency)]);
+   }
+   if(actual===null&&rough!==null)box.append(hint(t(d.estimated_trip_cost_basis==="manual_tariff"?"Manual trip price":d.estimated_trip_cost_basis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(d.estimated_trip_cost_basis==="partial_mix"&&nz(d.estimated_trip_price_coverage)!==null?" ("+percent(nz(d.estimated_trip_price_coverage))+")":"")));
+   if(d.low_soc_resolution===true)box.append(hint("Consumption is uncertain due to SOC resolution."));
+  }
+  box.append(grid(values));return box;
+ }
  function trips(s){
+  const active=activeTrip();
   const list=s.trips.map(r=>{
    const full=priced(r),rough=!full?roughCost(r,current.currency):null,cost=full?money(r.allocatedCost,current.currency):rough!==null?"≈ "+money(rough,current.currency):t("Not priced"),start=nz(r.startSoc),end=nz(r.endSoc);
    const mixed=current.type!=="bev";
@@ -246,7 +268,13 @@ export function studioDetails(owner,d,onCharging=null){
    const metrics=[["Duration",format(r.min,"min")],["Outdoor temperature",format(r.temp,"°C",1)],["Battery energy",format(r.kwh,"kWh",2)],["Allocated cost per 100 km",full?money(100*r.allocatedCost/r.km,current.currency):"—"]];
    if(current.type==="bev"&&start!==null&&start>=0&&start<=100&&end!==null&&end>=0&&end<=100)metrics.push(["Battery level",percent(start)+" → "+percent(end)]);
    if(rough!==null)metrics.push(["Estimated cost per 100 km","≈ "+money(r.estimatedRate,current.currency)]);
-   if(r.estimatedConsumption!==null)metrics.push(["Raw SOC estimate",format(rate(r),"kWh/100 km",1)]);
+   if(r.estimatedConsumption!==null){
+     const raw=rate(r),rawCost=full&&positive(r.km)?100*r.allocatedCost/r.km:rough!==null?r.estimatedRate:null;
+     metrics.push(["Model estimated consumption",format(r.estimatedConsumption,"kWh/100 km",1)],["Raw SOC estimate",format(raw,"kWh/100 km",1)]);
+     if(positive(raw)&&rawCost!==null&&Number.isFinite(rawCost)){
+       metrics.push(["Raw cost per 100 km",money(rawCost,current.currency)],["Modeled cost per 100 km","≈ "+money(rawCost*r.estimatedConsumption/raw,current.currency)]);
+     }
+   }
    if(r.referenceConsumption!==null&&positive(r.referenceKm))metrics.push(["Previous driving average",format(r.referenceConsumption,"kWh/100 km",1)+" · "+format(r.referenceKm,"km",0)]);
    b.append(grid(metrics));
    if(rough!==null)b.append(hint(t(r.estimatedBasis==="manual_tariff"?"Manual trip price":r.estimatedBasis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(r.estimatedBasis==="partial_mix"&&r.estimatedCoverage!==null?" ("+percent(r.estimatedCoverage)+")":"")));
@@ -261,7 +289,7 @@ export function studioDetails(owner,d,onCharging=null){
   for(const [label,id] of [["Total driving energy",current.ids.driving_energy],["Battery energy price",current.ids.ledger_price_per_kwh],["Battery energy value",current.ids.ledger_battery_value],["Battery price coverage",current.ids.ledger_price_coverage],["Lifetime allocated driving cost",current.ids.ledger_total_cost]])if(id)metrics.push([label,current.values[id]??"—"]);
   if(metrics.length)monthly.append(grid(metrics));
   const roughSummary=current.type==="bev"&&s.estimatedKm>0?[grid([["Estimated average cost","≈ "+money(s.approximateAvg,current.currency)+"/100 km"],["Distance",coverage(s.approximateKm,s.km,"with calculated or estimated costs")]])]:[];
-  panel.replaceChildren(section("Trip log",s.trips.length+" "+t("trips")+" · "+t("Newest first")),...list,...roughSummary,...(!list.length?[hint("No recorded trips in this period.")]:[]),...(metrics.length?[monthly]:[]));
+  panel.replaceChildren(section("Trip log",s.trips.length+" "+t("trips")+" · "+t("Newest first")),...(active?[active]:[]),...list,...roughSummary,...(!list.length?[hint("No recorded trips in this period.")]:[]),...(metrics.length?[monthly]:[]));
  }
  function mergeCandidate(newer,older){
    if(!newer||!older||[newer,older].some(r=>r.source!=="evcc"||!Number.isInteger(r.record_id)))return false;
@@ -331,10 +359,11 @@ export function studioDetails(owner,d,onCharging=null){
   const h=owner._hass,chargeState=h?.states?.[ids.charge_history],tripState=h?.states?.[ids.trip_history];
   const charges=chargeState&&!["unknown","unavailable"].includes(chargeState.state)&&Array.isArray(chargeState.attributes?.charges)?chargeState.attributes.charges.slice(-40):[];
   const trips=tripState&&!["unknown","unavailable"].includes(tripState.state)?readTripHistory(h,ids.trip_history):[];
-  const next={id:group.id,name:group.name,type:group.vehicleType??"bev",hide:!!c.hide_range_explanation,ids,values,attrs,trips,charges,currency:h?.config?.currency||"EUR"};
+  const display=tripState&&!["unknown","unavailable"].includes(tripState.state)?tripState.attributes?.display_trip:null;
+  const next={id:group.id,name:group.name,type:group.vehicleType??"bev",hide:!!c.hide_range_explanation,ids,values,attrs,trips,charges,display,currency:h?.config?.currency||"EUR"};
   const a={full_range:attrs.full_range,range_basis:attrs.range_basis,learned_ranges:attrs.learned_ranges,comparable_temperature_samples:attrs.comparable_temperature_samples,outside_temperature_c:attrs.outside_temperature_c,charge_reference_source:attrs.charge_reference_source};
   const shown=Object.fromEntries(["driving_energy","ledger_price_per_kwh","ledger_battery_value","ledger_price_coverage","ledger_total_cost","expected_consumption","electric_range","fuel_range","fuel_level","fuel_consumption"].map(k=>[k,values[ids[k]]]));
-  const key=JSON.stringify([next.id,next.name,next.type,next.hide,trips,charges,next.currency,a,shown,Math.floor(Date.now()/86400000)]);
+  const key=JSON.stringify([next.id,next.name,next.type,next.hide,trips,charges,display,next.currency,a,shown,Math.floor(Date.now()/86400000)]);
   if(currentKey!==key){
     const keep=owner.shadowRoot?.activeElement,selection=keep?.getAttribute("aria-label");
     const parent=keep?.closest?.("[data-record]"), record=parent?.getAttribute("data-record");

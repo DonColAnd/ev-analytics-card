@@ -18,7 +18,7 @@ from .const import (
     EVCC_GRID_TOTAL, EVCC_SESSION_COST, EVCC_SESSION_RATE, HOME_PRICE, OTHER_PRICE, DRIVING_PRICE, CHARGE_EFFICIENCY, HOME_PRICE_ENTITY, OTHER_PRICE_ENTITY, OPENING_PRICE,
 )
 from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIELDS
-from .tracker import Tracker, valid, reported_fuel_percent
+from .tracker import Tracker, valid, reported_fuel_percent, display_trip_metrics
 from . import cost_ledger
 from .range_learning import RangeLearner, outside_celsius
 from .polling import PollingController
@@ -232,6 +232,7 @@ class Runtime:
                 and valid(self.tracker.trip_start_soc,0,100) and valid(endpoint,0,100) else None)
             comparison=self.learner.trip_display_estimate(drop,display.get("km"),cutoff,self.tracker.capacity_kwh,self.tracker.last_trip_id if completed else None)
             display.update(comparison)
+        values.update(display_trip_metrics(display, self.electric_only))
         # Reuse the ledger tariff priority, without altering persisted records.
         values["charges"] = [{**r, "analytics_cost": cost_ledger.charge_value(r)[0]} for r in values["charges"]]
         values.update(trip_history=len(trips), trips=trips,
@@ -268,7 +269,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.22")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.23")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

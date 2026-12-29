@@ -819,9 +819,9 @@ test("Studio shows manual and partial mix estimates distinctly, preserving actua
  const h={...hass,language:"de",config:{currency:"EUR"},states:{
  "sensor.a":mk("soc",99,"%"),"sensor.log":mk("trip_history",2,"",{trips:[{end:now-1,km:10,kwh:2,...estimate},{end:now-50,km:10,kwh:2,allocated_cost:1,allocated_coverage:100,allocated_currency:"EUR"}],display_trip:{phase:"complete",km:10,min:25,consumption:20,...estimate}})}};
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
- assert.match(text(card.idleInfo),/Geschätzte Fahrtkosten/);assert.match(text(card.idleInfo),/Eingetragener Fahrtpreis/);
+ assert.match(text(card.idleInfo),/Geschätzte Fahrtkosten/);assert.doesNotMatch(text(card.idleInfo),/Eingetragener Fahrtpreis/);
  card.showSection("insights");card.details.show("trips",true);
- assert.match(text(card.details.panel),/≈ 0,80/);assert.match(text(card.details.panel),/Geschätzte Durchschnittskosten/);
+ assert.match(text(card.details.panel),/≈ 0,80/);assert.match(text(card.details.panel),/Eingetragener Fahrtpreis/);assert.match(text(card.details.panel),/Geschätzte Durchschnittskosten/);
  const {detailSummary}=await import("../custom_components/ev_analytics/studio-details.js");
  const s=detailSummary([{end:now,km:10,kwh:2,allocatedCost:1,allocatedCurrency:"EUR",allocatedCoverage:100},{end:now-10,km:10,kwh:2,estimatedCost:.8,estimatedCurrency:"EUR"},{end:now-20,km:10,kwh:2}],[],7,now,"EUR");
  assert.equal(s.avgCost,10);assert.equal(s.approximateAvg,9);assert.equal(s.coveredKm,10);assert.equal(s.approximateKm,20);
@@ -834,7 +834,7 @@ test("Studio displays previous consumption separately from the short-trip observ
  const h={...hass,language:"de",config:{currency:"EUR"},states:{
  "sensor.a":mk("soc",99,"%"),"sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,...ref}],display_trip:{phase:"complete",km:9,min:25,consumption:8.31,low_soc_resolution:true,...ref}})}};
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
- assert.match(text(card.idleInfo),/8,3/);assert.match(text(card.idleInfo),/Ø vorherige Fahrten.*51 km.*17,5 kWh/);
+ assert.match(text(card.idleInfo),/8,3/);assert.doesNotMatch(text(card.idleInfo),/Ø vorherige Fahrten/);
  assert.match(text(card.idleInfo),/Kosten nicht verfügbar/);
  card.showSection("insights");card.details.show("trips",true);
  assert.match(text(card.details.panel),/17,5 kWh\/100 km/);
@@ -848,7 +848,7 @@ test("Studio marks small SOC changes and provisional range without inventing mea
  "sensor.a":mk("soc",99,"%"),"sensor.r":mk("range",370,"km",{range_basis:"learning_provisional",full_range:374}),
  "sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,start_soc:100,end_soc:99}],display_trip:{phase:"complete",km:9,min:25,consumption:8.31,low_soc_resolution:true}})}};
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
- assert.match(text(card.idleInfo),/8,3/);assert.match(text(card.idleInfo),/Grobe SOC-Schätzung/);
+ assert.match(text(card.idleInfo),/8,3/);assert.match(text(card.idleInfo),/Grobe Schätzung/);
  card.showSection("insights");
  assert.match(text(card.details.panel),/Vorläufige Reichweite/);
  card.details.show("trips",true);
@@ -893,10 +893,11 @@ test("Studio shows adaptive consumption as modeled, raw SOC remains visible",()=
  "sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,...ref}],display_trip:{phase:"complete",km:9,min:17,consumption:8.31,estimated_trip_cost:.32,estimated_trip_cost_per_100km:3.56,estimated_trip_currency:"EUR",estimated_trip_cost_basis:"partial_mix",...ref}})}};
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
  assert.match(text(card.idleInfo),/Verbrauch geschätzt.*16,5/);
- assert.match(text(card.idleInfo),/SOC-Rohschätzung.*8,3/);
- assert.match(text(card.idleInfo),/7,05/);assert.match(text(card.idleInfo),/Rohkosten.*3,56/);
+ assert.doesNotMatch(text(card.idleInfo),/SOC-Rohschätzung/);
+ assert.match(text(card.idleInfo),/7,05/);assert.doesNotMatch(text(card.idleInfo),/Rohkosten|Akkumix/);
  card.showSection("insights");
  assert.match(text(card.details.panel),/Vorläufige Reichweite/);
+ card.details.show("trips",true);assert.match(text(card.details.panel),/SOC-Rohschätzung.*8,3/);assert.match(text(card.details.panel),/Modellierter Verbrauch.*16,5/);
 });
 
 
@@ -972,4 +973,48 @@ test("Location uses the chosen GPS profile picture and preserves history with sa
  assert.equal(calls.at(-1).entities[0].label_mode,"icon");assert.equal(calls.at(-1).hours_to_show,24);
  view.update(data,"b",b,8);await tick();assert.deepEqual(calls.at(-1).entities,[{entity:b,label_mode:"icon"}]);assert.equal(calls.at(-1).hours_to_show,8);
  view.update(data,"a",a,8);await tick();assert.deepEqual(calls.at(-1).entities,[{entity:a}]);assert.equal(calls.at(-1).hours_to_show,24);
+});
+
+test("changing the native map period does not replace the map or emit a dashboard change",async()=>{
+ const {LocationMapView}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
+ const calls=[],updates=[],data={states:{"person.car":{state:"home",attributes:{latitude:0,longitude:10,entity_picture:"/api/image/serve/a/256x256"}}}};
+ window.loadCardHelpers=async()=>({createCardElement:config=>{calls.push(config);const node=new Element();node.setConfig=c=>updates.push(c);return node;}});
+ const view=new LocationMapView();view.update(data,"car","person.car",8);await tick();
+ const map=view.mapCard,children=view.slot.children;
+ let stopped=0;
+ for(const n of [24,0,8,8,168]){
+  view.select.value=String(n);view.select.listeners.change({stopPropagation:()=>stopped++});
+  assert.equal(view.mapCard,map);assert.equal(view.slot.children,children);
+ }
+ assert.equal(stopped,5);assert.equal(calls.length,1);assert.deepEqual(updates.map(c=>c.hours_to_show),[24,0,8,168]);
+ assert.ok(updates.every(c=>c.entities[0].entity==="person.car"&&!Object.hasOwn(c.entities[0],"label_mode")));
+ const newer={...data,language:"en"};view.update(newer,"car","person.car",8);assert.equal(view.mapCard,map);assert.equal(map.hass,newer);
+ assert.equal(view.slot.attributes["data-reserved"],"true");
+});
+test("fallback map replacement holds the existing map and footprint while loading",async()=>{
+ const {LocationMapView}=await import("../custom_components/ev_analytics/ev-analytics-card.js");
+ const data={states:{"device_tracker.a":{state:"home",attributes:{latitude:0,longitude:10}}}};
+ const helper={createCardElement:()=>new Element()};window.loadCardHelpers=async()=>helper;
+ const view=new LocationMapView();view.update(data,"a","device_tracker.a",8);await tick();
+ const old=view.mapCard;let resolve;window.loadCardHelpers=()=>new Promise(r=>resolve=r);
+ view.select.value="24";view.select.listeners.change();
+ assert.equal(view.mapCard,old);assert.equal(view.slot.children[0],old);assert.equal(view.slot.attributes["data-reserved"],"true");
+ resolve(helper);await tick();assert.notEqual(view.mapCard,old);assert.equal(view.slot.children[0],view.mapCard);
+});
+test("overview KPI history opens exact scoped numeric sensors and never calls a service",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"EV",...attrs}});
+ const display={phase:"active",km:8,min:17,consumption:18.7,estimated_consumption:20.9,estimated_trip_cost:.64,estimated_trip_cost_per_100km:8.01,estimated_trip_currency:"EUR",estimated_trip_cost_basis:"partial_mix",estimated_trip_price_coverage:45,reference_consumption:20.9,reference_km:75};
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{"sensor.a":mk("soc",95,"%"),"sensor.d":mk("display_trip_distance",8,"km"),"sensor.c":mk("display_trip_consumption",20.9,"kWh/100 km"),"sensor.rate":mk("display_trip_cost_rate",8.95,"EUR/100 km"),"sensor.old":mk("trip_distance",99,"km"),"sensor.log":mk("trip_history",1,"",{display_trip:display}),"sensor.other":{state:"20",attributes:{ev_analytics_vehicle:"B",ev_analytics_key:"display_trip_distance"}}},callService:()=>{throw Error("Read-only");}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ const events=[];card.dispatchEvent=e=>events.push(e);
+ const kpis=card.idleInfo.children[1].children;
+ for(const b of kpis){assert.match(b.attributes["aria-label"],/Verlauf anzeigen/);b.listeners.click();}
+ assert.deepEqual(events.map(e=>e.detail.entityId),["sensor.d","sensor.c","sensor.rate"]);assert.ok(events.every(e=>e.type==="hass-more-info"));
+ assert.doesNotMatch(text(card.idleInfo),/SOC-Rohschätzung|vorherige Fahrten|Rohkosten|Akkumix/);
+ assert.match(text(card.idleInfo),/Verbrauch geschätzt/);assert.match(text(card.idleInfo),/Geschätzte Fahrtkosten/);
+ card.showSection("insights");card.details.show("trips",true);
+ assert.match(text(card.details.panel),/Aktuelle Fahrt/);
+ assert.match(text(card.details.panel),/SOC-Rohschätzung.*18,7/);
+ assert.match(text(card.details.panel),/Teilweise bekannter Akkumix.*45 %/);
+ assert.match(text(card.details.panel),/Modellierte Kosten pro 100 km/);
 });

@@ -271,6 +271,18 @@
       "trip_energy": {
         "name": "Last trip energy estimate"
       },
+      "display_trip_distance": {
+        "name": "Current or last trip distance"
+      },
+      "display_trip_duration": {
+        "name": "Current or last trip duration"
+      },
+      "display_trip_consumption": {
+        "name": "Current or last trip displayed consumption estimate"
+      },
+      "display_trip_cost_rate": {
+        "name": "Current or last trip displayed cost per 100 km"
+      },
       "trip_duration": {
         "name": "Last trip duration"
       },

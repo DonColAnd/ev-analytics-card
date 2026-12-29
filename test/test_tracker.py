@@ -23,6 +23,31 @@ class TrackerTests(unittest.TestCase):
     def sample(self, now, km=700, soc=80, ignition=False, **extra):
         return self.t.observe(now=now, km=km, soc=soc, ignition=ignition, **extra)
 
+    def test_display_metrics_match_overview_and_leave_raw_values_intact(self):
+        d = {"phase":"complete","km":8,"min":17,"consumption":18.7,
+             "estimated_consumption":20.9,"estimated_trip_cost_per_100km":8.01,
+             "estimated_trip_currency":"EUR"}
+        result = tracker.display_trip_metrics(d,True)
+        self.assertEqual(result["display_trip_distance"],8)
+        self.assertEqual(result["display_trip_duration"],17)
+        self.assertEqual(result["display_trip_consumption"],20.9)
+        self.assertAlmostEqual(result["display_trip_cost_rate"],8.01*20.9/18.7,places=4)
+        self.assertEqual(result["display_trip_cost_currency"],"EUR")
+        self.assertEqual(d["consumption"],18.7)
+        self.assertEqual(d["estimated_trip_cost_per_100km"],8.01)
+        self.assertIsNone(tracker.display_trip_metrics(d,False)["display_trip_consumption"])
+        self.assertIsNone(tracker.display_trip_metrics(d,False)["display_trip_cost_rate"])
+        self.assertIsNone(tracker.display_trip_metrics(None,True)["display_trip_distance"])
+
+    def test_display_metrics_prefer_allocated_price_and_preserve_missing_values(self):
+        d={"phase":"active","km":0,"min":0,"cost_per_100km":0,"currency":"EUR",
+           "estimated_trip_cost_per_100km":7,"estimated_trip_currency":"EUR"}
+        r=tracker.display_trip_metrics(d,True)
+        self.assertEqual(r["display_trip_distance"],0)
+        self.assertEqual(r["display_trip_cost_rate"],0)
+        self.assertIsNone(r["display_trip_consumption"])
+        self.assertIsNone(tracker.display_trip_metrics({"km":10,"cost_per_100km":None},True)["display_trip_cost_rate"])
+
     def test_reported_fuel_level_preserves_over_nominal_values(self):
         self.assertEqual(tracker.reported_fuel_percent(104,"%"),104)
         self.assertEqual(tracker.reported_fuel_percent(0,"%"),0)

@@ -16,6 +16,10 @@ SENSORS = {
     "trip_distance": ("Last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
     "trip_energy": ("Last trip energy estimate", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
     "trip_history": ("Trip history", None, None, None),
+    "display_trip_distance": ("Current or last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, None),
+    "display_trip_duration": ("Current or last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, None),
+    "display_trip_consumption": ("Current or last trip displayed consumption estimate", "kWh/100 km", None, None),
+    "display_trip_cost_rate": ("Current or last trip displayed cost per 100 km", None, None, None),
     "expected_consumption": ("Range-based consumption estimate", "kWh/100 km", None, None),
     "trip_consumption": ("Last trip consumption estimate", "kWh/100 km", None, None),
     "trip_cost": ("Last trip replacement cost estimate", None, None, None),
@@ -61,7 +65,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     values = dict(SENSORS)
     if not runtime.electric_only:
         for key in list(values):
-            if key.startswith("ledger_") or key in ("range","expected_consumption","driving_energy","trip_energy","trip_consumption","trip_cost"):
+            if key.startswith("ledger_") or key in ("range","expected_consumption","driving_energy","trip_energy","trip_consumption","trip_cost","display_trip_consumption","display_trip_cost_rate"):
                 values.pop(key)
             elif runtime.vehicle_type == HYBRID and (key.startswith("last_charge_") or key in ("since_charge","charge_history")):
                 values.pop(key)
@@ -104,6 +108,8 @@ class EVSensor(SensorEntity):
                 return currency+"/kWh"
             if self.key in ("ledger_battery_value","ledger_known_value","ledger_last_trip_cost","ledger_total_cost","ledger_last_charge_cost","ledger_unallocated_cost"):
                 return currency
+        if self.key == "display_trip_cost_rate":
+            return (self.runtime.values.get("display_trip_cost_currency") or self.runtime.hass.config.currency)+"/100 km"
         if self.key == "last_charge_evcc_reported_rate":
             return (self.runtime.values.get("last_charge_currency") or self.runtime.hass.config.currency)+"/kWh"
         if self.key in ("trip_cost","last_charge_cost","last_charge_observed_cost","last_charge_evcc_reported_cost"):
@@ -152,6 +158,12 @@ class EVSensor(SensorEntity):
                       "charge_reference_source", "charge_reference_at"):
                 attrs[k] = v.get(k)
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
+        if self.key.startswith("display_trip_"):
+            display = v.get("display_trip") or {}
+            attrs["trip_phase"] = display.get("phase")
+            if self.key in ("display_trip_consumption", "display_trip_cost_rate"):
+                attrs["model_estimate"] = display.get("estimated_consumption") is not None
+                attrs["low_soc_resolution"] = display.get("low_soc_resolution")
         if self.key == "trip_history":
             attrs["trips"] = v.get("trips", [])
             attrs["display_trip"] = v.get("display_trip")

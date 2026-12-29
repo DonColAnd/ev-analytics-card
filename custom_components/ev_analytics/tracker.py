@@ -27,6 +27,30 @@ def reported_fuel_percent(value, unit):
     """
     return value if unit in ("%", None) and valid(value) else None
 
+def display_trip_metrics(display, electric_only):
+    """Numeric Recorder states for the overview; never mutate trip or ledger."""
+    d = display or {}
+    distance = d.get("km")
+    duration = d.get("min")
+    raw = d.get("consumption")
+    model = d.get("estimated_consumption")
+    modeled = electric_only and valid(model)
+    consumption = model if modeled else raw
+    rate = d.get("cost_per_100km")
+    currency = d.get("currency")
+    if not ledger.number(rate):
+        rate, currency = d.get("estimated_trip_cost_per_100km"), d.get("estimated_trip_currency")
+    if not (ledger.number(rate) and isinstance(currency, str) and currency):
+        rate, currency = None, None
+    if modeled and valid(raw) and raw > 0 and valid(distance) and distance > 0 and rate is not None:
+        rate = rate * model / raw
+    return {
+        "display_trip_distance": distance if valid(distance) else None,
+        "display_trip_duration": duration if valid(duration) else None,
+        "display_trip_consumption": consumption if electric_only and valid(consumption) else None,
+        "display_trip_cost_rate": round(rate, 4) if electric_only and rate is not None else None,
+        "display_trip_cost_currency": currency if electric_only else None,
+    }
 
 
 @dataclass

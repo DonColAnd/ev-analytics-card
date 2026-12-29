@@ -1,4 +1,4 @@
-import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.22";
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.23";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=8";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -134,7 +134,7 @@ const DE={
  "Battery level":"Akkustand","Realistic range":"Reale Reichweite","Target":"Ladeziel","Parked":"Geparkt",
  "Connected · waiting":"Verbunden · wartet","Charging":"Lädt","Solar charging":"PV-Laden","Charge complete":"Ladung abgeschlossen",
  "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","All windows":"Alle Fenster","Open all windows":"Alle Fenster öffnen","Close all windows":"Alle Fenster schließen","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
- "Current trip":"Aktuelle Fahrt","Finishing trip":"Fahrt wird abgeschlossen","Distance":"Strecke","Avg. use":"Ø Verbrauch","Avg. driving cost":"Ø Fahrtkosten","Duration":"Fahrzeit","Total cost":"Fahrtkosten gesamt","Cost not available":"Kosten nicht verfügbar","No trip recorded":"Noch keine Fahrt erfasst","Electric":"Elektro","Fuel":"Kraftstoff","Since last charge":"Seit letzter Ladung","Range at 100%":"Reichweite bei 100%","Last trip":"Letzte Fahrt","Predicted use":"Verbrauchsprognose",
+ "Show history":"Verlauf anzeigen","Estimated":"Geschätzt","Low resolution":"Grobe Schätzung","Current trip":"Aktuelle Fahrt","Finishing trip":"Fahrt wird abgeschlossen","Distance":"Strecke","Avg. use":"Ø Verbrauch","Avg. driving cost":"Ø Fahrtkosten","Duration":"Fahrzeit","Total cost":"Fahrtkosten gesamt","Cost not available":"Kosten nicht verfügbar","No trip recorded":"Noch keine Fahrt erfasst","Electric":"Elektro","Fuel":"Kraftstoff","Since last charge":"Seit letzter Ladung","Range at 100%":"Reichweite bei 100%","Last trip":"Letzte Fahrt","Predicted use":"Verbrauchsprognose",
  "Odometer":"Kilometerstand","Cabin":"Innen","Outside":"Außen","Updated":"Aktualisiert","Location":"Standort","Energy added":"Geladene Energie",
  "Remaining":"Restzeit","Finish":"Ladeende","Cost so far":"Bisherige Kosten","PV share":"PV-Anteil","Swipe for overview":"Zur Übersicht wischen",
  "Tap a control to open its Home Assistant dialog":"Antippen öffnet die HA-Steuerung","Range forecast":"Reichweitenprognose","Why this range?":"Warum diese Reichweite?",
@@ -171,7 +171,7 @@ button,input{font:inherit;color:inherit}button{border:0;background:transparent;c
 .statusline{display:flex;justify-content:space-around;gap:5px}.statusbit{display:grid;justify-items:center;gap:3px;min-width:0;text-align:center;color:var(--muted);font-size:.72rem;line-height:1.2}.statusbit ha-icon{color:var(--muted);--mdc-icon-size:19px}.statusbit b{font-weight:550;color:var(--primary-text-color);overflow-wrap:anywhere}
 .hero{height:clamp(145px,49cqw,345px);min-height:145px;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:0;background:transparent}.hero img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;transform:translateY(var(--image-offset)) scale(var(--image-scale));filter:none;-webkit-user-drag:none;pointer-events:none}
 .battery-summary{display:grid;gap:4px}.battery-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(6px,2cqw,14px);min-width:0;font-variant-numeric:tabular-nums}.battery-percent{position:relative;z-index:1;margin-inline-start:5px;padding:2px 6px;border-radius:20px;background:#000a;color:#fff;white-space:nowrap;font-size:clamp(.74rem,3cqw,1rem);line-height:1.15;font-weight:700}.battery-range{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:clamp(.8rem,3.3cqw,1.08rem);font-weight:620}.battery-range ha-icon{--mdc-icon-size:clamp(15px,4cqw,21px);flex:none;color:var(--muted)}
-.hybrid-ranges{display:grid;gap:7px}.hybrid-ranges .battery-row{grid-template-columns:minmax(0,1fr) clamp(79px,25cqw,105px)}.fuel-track{--barColor:#e8a34c}.hybrid-label{font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:5px}.hybrid-label ha-icon{--mdc-icon-size:16px}.trip-head{margin:0 0 2px;font-size:.86rem;color:var(--muted);font-weight:650}.trip-kpis{--stat-accent:var(--accent);--stat-muted:var(--muted);--stat-line:var(--line);--stat-tint:color-mix(in srgb,var(--accent) 9%,transparent);margin:0}.trip-kpis[data-hybrid=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.trip-kpis .sd-kpi strong{white-space:normal}.trip-kpis .sd-caption{overflow-wrap:anywhere}.control-only .controls-pane{min-height:0}.control-only .stage{min-height:0}.stats-car-picker:not(:has(.cars button)){display:none}.stats-car-picker .cars{padding-bottom:10px}
+.hybrid-ranges{display:grid;gap:7px}.hybrid-ranges .battery-row{grid-template-columns:minmax(0,1fr) clamp(79px,25cqw,105px)}.fuel-track{--barColor:#e8a34c}.hybrid-label{font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:5px}.hybrid-label ha-icon{--mdc-icon-size:16px}.trip-head{margin:0 0 2px;font-size:.86rem;color:var(--muted);font-weight:650}.trip-kpis{--stat-accent:var(--accent);--stat-muted:var(--muted);--stat-line:var(--line);--stat-tint:color-mix(in srgb,var(--accent) 9%,transparent);margin:0}.trip-kpis[data-hybrid=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.trip-kpis .sd-kpi strong{white-space:normal}.trip-kpis .sd-caption{overflow-wrap:anywhere}.trip-kpis button.sd-kpi{text-align:start;display:block;width:100%;font-weight:inherit;line-height:inherit}.trip-kpis button.sd-kpi:hover,.telemetry button:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}.trip-kpis button.sd-kpi:focus-visible{outline-offset:-3px}.telemetry button{display:inline-flex;align-items:center;gap:4px;padding:3px 4px;min-height:32px;text-align:start;font-size:inherit;color:inherit;border-radius:6px;overflow-wrap:anywhere}.control-only .controls-pane{min-height:0}.control-only .stage{min-height:0}.stats-car-picker:not(:has(.cars button)){display:none}.stats-car-picker .cars{padding-bottom:10px}
 .label{color:var(--muted);font-size:.76rem;line-height:1.35}.bar-title{display:flex;justify-content:space-between;align-items:center;min-height:16px;gap:8px;color:var(--muted);font-size:.72rem}.charging-label{display:flex;align-items:center;gap:4px;color:var(--stateColor);font-weight:650}.charging-label ha-icon{--mdc-icon-size:16px}
 .battery-track{min-width:0;height:clamp(24px,6cqw,32px);display:flex;align-items:center;position:relative;isolation:isolate;border-radius:40px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}.battery-fill{position:absolute;inset:0 auto 0 0;width:var(--soc,0%);border-radius:30px;background:var(--barColor);transition:width .7s ease,background .25s;overflow:hidden}.target{position:absolute;left:clamp(1px,var(--limit,80%),calc(100% - 1px));top:-3px;bottom:-3px;width:2px;transform:translateX(-50%);background:var(--primary-text-color);border-radius:2px;box-shadow:0 0 0 1px var(--ha-card-background,var(--card-background-color));transition:left .35s}.shimmer{display:none;position:absolute;inset:0;background:linear-gradient(90deg,transparent 12%,#ffffff66 48%,transparent 84%);transform:translateX(-100%);pointer-events:none}
 .central[data-state="active"] .shimmer,.central[data-state="pv"] .shimmer{display:block;will-change:transform;animation:studio-charge var(--speed,1.7s) linear infinite}.central[data-state="active"] .battery-fill,.central[data-state="pv"] .battery-fill{box-shadow:0 0 11px color-mix(in srgb,var(--barColor) 45%,transparent)}@keyframes studio-charge{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
@@ -354,6 +354,14 @@ export function createStudioCard(d,mode="dashboard"){
     this.seatMenu={rows};this.overlay.replaceChildren(box);this.overlay.hidden=false;this.refreshSeat();(rows.find(r=>!r.button.disabled)?.button??cancel).focus?.();
   }
   moreInfo(entity){if(entity&&controlAvailable(state(this._hass,entity),entity))this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));}
+  historyButton(label,cls,entity){
+    if(!entity||!state(this._hass,entity))return mk("div",cls);
+    const button=action(this.t("Show history")+": "+this.t(label),cls,()=>{
+      if(state(this._hass,entity))this.dispatchEvent(new CustomEvent("hass-more-info",{detail:{entityId:entity},bubbles:true,composed:true}));
+    });
+    button.title=this.t("Show history")+": "+this.t(label);
+    return button;
+  }
   confirm(entity,label,secure){
     if(!controlAvailable(state(this._hass,entity),entity))return;
     if(!secure){this.moreInfo(entity);return;}
@@ -505,18 +513,18 @@ export function createStudioCard(d,mode="dashboard"){
     const trip=overviewTrip(h,ids,hybrid,readTripHistory);
     const tripHead=mk("h3","trip-head",this.t(trip?.phase==="active"?"Current trip":trip?.phase==="finishing"?"Finishing trip":"Last trip"));
     const kpis=mk("div","sd-kpis trip-kpis");kpis.setAttribute("data-hybrid",String(hybrid));
-    const kpi=(title,n,unit,foot,digits=1)=>{
-      const box=mk("div","sd-kpi"),value=mk("strong",undefined,format(h,n,"",digits));
+    const history=(key,fallback)=>ids[key]??(trip?.phase==="complete"?ids[fallback]:null);
+    const kpi=(title,n,unit,foot,digits=1,entity=null)=>{
+      const box=this.historyButton(title,"sd-kpi",entity),value=mk("strong",undefined,format(h,n,"",digits));
       if(unit)value.append(mk("span","sd-unit"," "+unit));
       box.append(mk("span","sd-caption",this.t(title)),value);
       if(foot)box.append(mk("small",undefined,foot));return box;
     };
-    kpis.append(kpi("Distance",trip?.km??null,"km",!hybrid&&trip?.min!=null?format(h,trip.min,"min",0):"",1));
-    if(hybrid)kpis.append(kpi("Duration",trip?.min??null,"min","",0));
+    kpis.append(kpi("Distance",trip?.km??null,"km",!hybrid&&trip?.min!=null?format(h,trip.min,"min",0):"",1,history("display_trip_distance","trip_distance")));
+    if(hybrid)kpis.append(kpi("Duration",trip?.min??null,"min","",0,history("display_trip_duration","trip_duration")));
     else{
-      const use=kpi(trip?.modelEstimate?"Estimated consumption":"Avg. use",trip?.consumption??null,"kWh/100 km",trip?.modelEstimate?this.t("Estimated from earlier trips"):trip?.lowResolution?this.t("Low SOC resolution"):"",1);
-      if(trip?.modelEstimate&&trip.rawConsumption!=null)use.append(mk("small",undefined,this.t("Raw SOC estimate")+": "+format(h,trip.rawConsumption,"kWh/100 km",1)));
-      if(trip?.referenceConsumption!=null&&trip?.referenceKm>0)use.append(mk("small",undefined,this.t("Previous driving average")+" ("+format(h,trip.referenceKm,"km",0)+"): "+format(h,trip.referenceConsumption,"kWh/100 km",1)));
+      const use=kpi(trip?.modelEstimate?"Estimated consumption":"Avg. use",trip?.consumption??null,"kWh/100 km",!trip?.modelEstimate&&trip?.lowResolution?this.t("Low resolution"):"",1,
+        history("display_trip_consumption",trip?.modelEstimate?null:"trip_consumption"));
       kpis.append(use);
       const actual=trip?.rate!=null,rough=!actual&&trip?.estimatedRate!=null&&trip?.estimatedCurrency;
       const unit=actual?trip.currency:rough?trip.estimatedCurrency:h?.config?.currency??"";
@@ -530,9 +538,8 @@ export function createStudioCard(d,mode="dashboard"){
       const foot=modeledCost?this.t("Estimated total")+": "+format(h,modelRate*trip.km/100,unit,2):
         actual?this.t("Total cost")+": "+format(h,trip.cost,unit,2):rough?
         this.t("Estimated total")+": "+format(h,trip.estimatedCost,unit,2):this.t("Cost not available");
-      kpis.append(kpi(rough||modeledCost?"Estimated driving cost":"Avg. driving cost",rate,unit?unit+"/100 km":"",foot,2));
-      if(modeledCost)kpis.children[kpis.children.length-1].append(mk("small",undefined,this.t("Model estimate; raw cost")+": "+format(h,rawRate,unit+"/100 km",2)));
-      if(rough)kpis.children[kpis.children.length-1].append(mk("small",undefined,this.t(trip.estimatedBasis==="manual_tariff"?"Manual trip price":trip.estimatedBasis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(trip.estimatedBasis==="partial_mix"&&trip.estimatedCoverage!=null?" ("+format(h,trip.estimatedCoverage,"%",0)+")":"")));
+      kpis.append(kpi(rough||modeledCost?"Estimated driving cost":"Avg. driving cost",rate,unit?unit+"/100 km":"",foot,2,
+        history("display_trip_cost_rate",actual&&!modeledCost?"ledger_last_trip_cost_per_100km":null)));
     }
     this.idleInfo.replaceChildren(tripHead,kpis);
     const f=charge.fields,configured=charge.configured,chargeHead=mk("div","charge-head");
@@ -542,7 +549,7 @@ export function createStudioCard(d,mode="dashboard"){
       ["target","Target",format(h,f.target,"%",0)],["cost","Cost so far",format(h,f.cost,charge.currency,2)],["pv","PV share",format(h,f.pv,"%",0)]];
     for(const [key,name,value] of rows)if(configured[key])grid.append(this.tile(name,value));
     this.chargeInfo.replaceChildren(chargeHead,grid);
-    this.telemetry.replaceChildren(...[["Odometer",ids.odometer,"mdi:car",!c.hide_odometer],["Cabin",c.cabin_temperature,"mdi:thermometer",!c.hide_temperatures],["Outside",c.outdoor_temperature,"mdi:thermometer",!c.hide_temperatures]].filter(([,id,,show])=>id&&show).map(([name,id,ico])=>{const a=mk("div");a.append(icon(ico),mk("span",undefined,this.t(name)+": "+(v[id]??"—")));return a;}));
+    this.telemetry.replaceChildren(...[["Odometer",ids.odometer,"mdi:car",!c.hide_odometer],["Cabin",c.cabin_temperature,"mdi:thermometer",!c.hide_temperatures],["Outside",c.outdoor_temperature,"mdi:thermometer",!c.hide_temperatures]].filter(([,id,,show])=>id&&show).map(([name,id,ico])=>{const a=this.historyButton(name,"telemetry-value",id);a.append(icon(ico),mk("span",undefined,this.t(name)+": "+(v[id]??"—")));return a;}));
     this.foot.replaceChildren();if(attrs.soc_updated){const a=mk("div");a.append(icon("mdi:clock-outline"),mk("span",undefined,this.t("Battery updated")+" "+(dateText(attrs.soc_updated,h?.locale?.language||h?.language,h?.config?.time_zone)??"—")));this.foot.append(a);}
   }
   updateAnalytics(group,c,ids,v,attrs){

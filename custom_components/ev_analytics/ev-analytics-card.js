@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.22";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.22";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.23";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.23";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",
@@ -665,7 +665,7 @@ export const LOCATION_CSS=`
 .location-period select{font:inherit;font-weight:650;font-size:.83rem;color:var(--primary-text-color);background:var(--secondary-background-color,var(--card-background-color));border:1px solid var(--divider-color,rgba(127,127,127,.25));border-radius:999px;min-height:44px;padding:4px 10px;cursor:pointer;color-scheme:light dark}
 .location-period select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .location-map{min-width:0;overflow:hidden;border-radius:14px;isolation:isolate;--ha-card-border-width:0px;--ha-card-border-radius:14px;--ha-card-box-shadow:none;--ha-card-background:transparent;touch-action:auto}
-.location-map:empty{display:none}.location-map>*{display:block;width:100%;margin:0}
+.location-map[data-reserved=true]{aspect-ratio:4/3;width:100%;overflow-anchor:none}.location-map:empty:not([data-reserved=true]){display:none}.location-map>*{display:block;width:100%;margin:0}
 .location-note{font-size:.72rem;line-height:1.45;color:var(--secondary-text-color);margin:0;overflow-wrap:anywhere}
 `;
 export class LocationMapView{
@@ -678,9 +678,21 @@ export class LocationMapView{
     label.append(this.label,this.select);head.append(title,label);
     this.slot=elem("div",undefined,"location-map");this.note=elem("p",undefined,"location-note");this.note.setAttribute("aria-live","polite");
     this.root.append(head,this.slot,this.note);
-    this.select.addEventListener("change",()=>{
-      const hours=Number(this.select.value);if(!this.identity||!this.options.includes(hours))return;
-      this.periods.set(this.identity,hours);this.hours=hours;this.resetMap();this.refresh();
+    this.select.addEventListener("change",event=>{
+      // This is a local view preference, not a Lovelace configuration change.
+      event?.stopPropagation?.();
+      const hours=Number(this.select.value);if(!this.identity||!this.options.includes(hours)||hours===this.hours)return;
+      this.periods.set(this.identity,hours);this.hours=hours;
+      if(this.mapCard&&typeof this.mapCard.setConfig==="function"){
+        try{
+          this.mapCard.setConfig(locationMapConfig(this.entity,hours,this.hasPicture));
+          this.mapCard.hass=this.hass;this.mountedHours=hours;this.status();return;
+        }catch{/* Old/custom native map implementations can be replaced in place. */}
+      }
+      // Preserve the footprint and existing map until the replacement is ready.
+      this.token=null;this.mounting=false;this.failed=false;
+      this.slot.setAttribute("data-reserved","true");
+      this.mounting=true;this.token={};this.note.textContent=this.t("Loading map…","Karte wird geladen…");this.mount(this.token,this.entity,hours,this.hasPicture);
     });
     this.visible=true;
   }
@@ -701,7 +713,7 @@ export class LocationMapView{
     this.refresh();
   }
   setVisible(visible){this.visible=visible;this.root.hidden=!visible;if(!visible)this.resetMap();else this.refresh();}
-  resetMap(){this.token=null;this.mapCard=null;this.mounting=false;this.failed=false;this.slot.replaceChildren();}
+  resetMap(){this.token=null;this.mapCard=null;this.mountedHours=null;this.mounting=false;this.failed=false;this.slot.removeAttribute("data-reserved");this.slot.replaceChildren();}
   dispose(){this.visible=false;this.resetMap();}
   status(){
     const date=dateText(this.hass?.states?.[this.entity]?.last_updated,this.hass?.locale?.language||this.hass?.language,this.hass?.config?.time_zone);
@@ -716,9 +728,9 @@ export class LocationMapView{
       this.note.textContent=this.entity?this.t("No valid reported GPS position.","Keine gültige gemeldete GPS-Position."):this.t("Select a GPS entity in EV Analytics setup or the card editor.","GPS-Entität in EV Analytics oder im Karteneditor auswählen.");return;
     }
     this.select.disabled=false;
-    if(this.mapCard){this.mapCard.hass=this.hass;this.status();return;}
+    if(this.mapCard){this.mapCard.hass=this.hass;if(!this.mounting)this.status();return;}
     if(this.mounting||this.failed)return;
-    this.mounting=true;this.token={};this.note.textContent=this.t("Loading map…","Karte wird geladen…");
+    this.slot.setAttribute("data-reserved","true");this.mounting=true;this.token={};this.note.textContent=this.t("Loading map…","Karte wird geladen…");
     this.mount(this.token,this.entity,this.hours,this.hasPicture);
   }
   async mount(token,entity,hours,hasPicture){
@@ -726,8 +738,14 @@ export class LocationMapView{
       if(typeof window.loadCardHelpers!=="function")throw Error("Map helper unavailable");
       const helper=await window.loadCardHelpers();if(token!==this.token)return;
       const map=helper.createCardElement(locationMapConfig(entity,hours,hasPicture));
-      map.hass=this.hass;this.mapCard=map;this.slot.replaceChildren(map);this.mounting=false;this.status();
-    }catch{if(token===this.token){this.mounting=false;this.failed=true;this.note.textContent=this.t("Could not load the native Home Assistant map.","Home-Assistant-Karte konnte nicht geladen werden.");}}
+      map.hass=this.hass;this.mapCard=map;this.mountedHours=hours;this.slot.replaceChildren(map);this.mounting=false;this.status();
+    }catch{if(token===this.token){
+      this.mounting=false;this.failed=true;
+      if(this.mapCard&&this.mountedHours!=null){
+        this.hours=this.mountedHours;this.periods.set(this.identity,this.hours);this.select.value=String(this.hours);
+      }
+      this.note.textContent=this.t("Could not load the native Home Assistant map.","Home-Assistant-Karte konnte nicht geladen werden.");
+    }}
   }
 }
 

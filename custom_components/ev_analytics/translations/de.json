@@ -271,6 +271,18 @@
       "trip_energy": {
         "name": "Geschätzte Energie letzte Fahrt"
       },
+      "display_trip_distance": {
+        "name": "Strecke aktuelle oder letzte Fahrt"
+      },
+      "display_trip_duration": {
+        "name": "Dauer aktuelle oder letzte Fahrt"
+      },
+      "display_trip_consumption": {
+        "name": "Angezeigter Verbrauch aktuelle oder letzte Fahrt (Schätzung)"
+      },
+      "display_trip_cost_rate": {
+        "name": "Angezeigte Fahrtkosten pro 100 km"
+      },
       "trip_duration": {
         "name": "Dauer letzte Fahrt"
       },
