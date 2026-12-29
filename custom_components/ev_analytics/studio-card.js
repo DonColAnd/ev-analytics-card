@@ -1,4 +1,4 @@
-import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.23";
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.24";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=8";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -170,8 +170,8 @@ button,input{font:inherit;color:inherit}button{border:0;background:transparent;c
 [data-state=idle]{--barColor:var(--rest);--stateColor:var(--muted)}[data-state=waiting]{--barColor:#56a5ea;--stateColor:#56a5ea}[data-state=active]{--barColor:var(--active);--stateColor:var(--active)}[data-state=pv]{--barColor:var(--pv);--stateColor:var(--pv)}[data-state=done]{--barColor:#46b977;--stateColor:#46b977}[data-state=error]{--barColor:#dc6168;--stateColor:#dc6168}[data-state=unknown]{--barColor:#8998a9;--stateColor:var(--muted)}
 .statusline{display:flex;justify-content:space-around;gap:5px}.statusbit{display:grid;justify-items:center;gap:3px;min-width:0;text-align:center;color:var(--muted);font-size:.72rem;line-height:1.2}.statusbit ha-icon{color:var(--muted);--mdc-icon-size:19px}.statusbit b{font-weight:550;color:var(--primary-text-color);overflow-wrap:anywhere}
 .hero{height:clamp(145px,49cqw,345px);min-height:145px;position:relative;display:grid;place-items:center;overflow:hidden;border-radius:0;background:transparent}.hero img{width:100%;height:100%;position:absolute;inset:0;object-fit:contain;transform:translateY(var(--image-offset)) scale(var(--image-scale));filter:none;-webkit-user-drag:none;pointer-events:none}
-.battery-summary{display:grid;gap:4px}.battery-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(6px,2cqw,14px);min-width:0;font-variant-numeric:tabular-nums}.battery-percent{position:relative;z-index:1;margin-inline-start:5px;padding:2px 6px;border-radius:20px;background:#000a;color:#fff;white-space:nowrap;font-size:clamp(.74rem,3cqw,1rem);line-height:1.15;font-weight:700}.battery-range{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:clamp(.8rem,3.3cqw,1.08rem);font-weight:620}.battery-range ha-icon{--mdc-icon-size:clamp(15px,4cqw,21px);flex:none;color:var(--muted)}
-.hybrid-ranges{display:grid;gap:7px}.hybrid-ranges .battery-row{grid-template-columns:minmax(0,1fr) clamp(79px,25cqw,105px)}.fuel-track{--barColor:#e8a34c}.hybrid-label{font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:5px}.hybrid-label ha-icon{--mdc-icon-size:16px}.trip-head{margin:0 0 2px;font-size:.86rem;color:var(--muted);font-weight:650}.trip-kpis{--stat-accent:var(--accent);--stat-muted:var(--muted);--stat-line:var(--line);--stat-tint:color-mix(in srgb,var(--accent) 9%,transparent);margin:0}.trip-kpis[data-hybrid=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.trip-kpis .sd-kpi strong{white-space:normal}.trip-kpis .sd-caption{overflow-wrap:anywhere}.trip-kpis button.sd-kpi{text-align:start;display:block;width:100%;font-weight:inherit;line-height:inherit}.trip-kpis button.sd-kpi:hover,.telemetry button:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}.trip-kpis button.sd-kpi:focus-visible{outline-offset:-3px}.telemetry button{display:inline-flex;align-items:center;gap:4px;padding:3px 4px;min-height:32px;text-align:start;font-size:inherit;color:inherit;border-radius:6px;overflow-wrap:anywhere}.control-only .controls-pane{min-height:0}.control-only .stage{min-height:0}.stats-car-picker:not(:has(.cars button)){display:none}.stats-car-picker .cars{padding-bottom:10px}
+.battery-summary{display:grid;gap:4px}.battery-history{display:block;width:100%;padding:0;min-height:44px;text-align:start;border-radius:40px}.battery-history>.battery-track{width:100%}.battery-history:focus-visible{outline-offset:2px}.battery-range.history-value{padding:0;min-height:44px;text-align:start;border-radius:8px}.statusbit.history-value{padding:4px 5px;min-height:44px;border-radius:10px;font:inherit;font-size:.72rem;color:var(--muted);line-height:1.2}.statusbit.history-value:hover,.battery-range.history-value:hover,.battery-history.history-value:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}.battery-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:clamp(6px,2cqw,14px);min-width:0;font-variant-numeric:tabular-nums}.battery-percent{position:relative;z-index:1;margin-inline-start:5px;padding:2px 6px;border-radius:20px;background:#000a;color:#fff;white-space:nowrap;font-size:clamp(.74rem,3cqw,1rem);line-height:1.15;font-weight:700}.battery-range{display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:clamp(.8rem,3.3cqw,1.08rem);font-weight:620}.battery-range ha-icon{--mdc-icon-size:clamp(15px,4cqw,21px);flex:none;color:var(--muted)}
+.hybrid-ranges{display:grid;gap:7px}.hybrid-ranges .battery-row{grid-template-columns:minmax(0,1fr) clamp(79px,25cqw,105px)}.fuel-track{--barColor:#e8a34c}.hybrid-label{font-size:.72rem;color:var(--muted);display:flex;align-items:center;gap:5px}.hybrid-label ha-icon{--mdc-icon-size:16px}.trip-head{margin:0 0 2px;font-size:.86rem;color:var(--muted);font-weight:650}.trip-kpis{--stat-accent:var(--accent);--stat-muted:var(--muted);--stat-line:var(--line);--stat-tint:color-mix(in srgb,var(--accent) 9%,transparent);margin:0}.trip-kpis[data-hybrid=true]{grid-template-columns:repeat(2,minmax(0,1fr))}.trip-kpis .sd-kpi strong{white-space:normal}.trip-kpis .sd-caption{overflow-wrap:anywhere}.trip-kpis button.sd-kpi{text-align:start;display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;width:100%;font-weight:inherit;line-height:inherit}.trip-kpis button.sd-kpi:hover,.telemetry button:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}.trip-kpis button.sd-kpi:focus-visible{outline-offset:-3px}.telemetry button{display:inline-flex;align-items:center;gap:4px;padding:3px 4px;min-height:32px;text-align:start;font-size:inherit;color:inherit;border-radius:6px;overflow-wrap:anywhere}.control-only .controls-pane{min-height:0}.control-only .stage{min-height:0}.stats-car-picker:not(:has(.cars button)){display:none}.stats-car-picker .cars{padding-bottom:10px}
 .label{color:var(--muted);font-size:.76rem;line-height:1.35}.bar-title{display:flex;justify-content:space-between;align-items:center;min-height:16px;gap:8px;color:var(--muted);font-size:.72rem}.charging-label{display:flex;align-items:center;gap:4px;color:var(--stateColor);font-weight:650}.charging-label ha-icon{--mdc-icon-size:16px}
 .battery-track{min-width:0;height:clamp(24px,6cqw,32px);display:flex;align-items:center;position:relative;isolation:isolate;border-radius:40px;background:var(--panel);box-shadow:inset 0 0 0 1px var(--line)}.battery-fill{position:absolute;inset:0 auto 0 0;width:var(--soc,0%);border-radius:30px;background:var(--barColor);transition:width .7s ease,background .25s;overflow:hidden}.target{position:absolute;left:clamp(1px,var(--limit,80%),calc(100% - 1px));top:-3px;bottom:-3px;width:2px;transform:translateX(-50%);background:var(--primary-text-color);border-radius:2px;box-shadow:0 0 0 1px var(--ha-card-background,var(--card-background-color));transition:left .35s}.shimmer{display:none;position:absolute;inset:0;background:linear-gradient(90deg,transparent 12%,#ffffff66 48%,transparent 84%);transform:translateX(-100%);pointer-events:none}
 .central[data-state="active"] .shimmer,.central[data-state="pv"] .shimmer{display:block;will-change:transform;animation:studio-charge var(--speed,1.7s) linear infinite}.central[data-state="active"] .battery-fill,.central[data-state="pv"] .battery-fill{box-shadow:0 0 11px color-mix(in srgb,var(--barColor) 45%,transparent)}@keyframes studio-charge{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
@@ -398,25 +398,29 @@ export function createStudioCard(d,mode="dashboard"){
     this.badge=mk("div","badge");header.append(title,this.badge);
     this.status=mk("div","statusline");this.hero=mk("div","hero");
     if(c.image){const img=mk("img");img.src=c.image;img.alt=group.name;img.draggable=false;img.addEventListener("error",()=>this.hero.replaceChildren(fallbackCar()));this.hero.append(img);}else this.hero.append(fallbackCar());
-    const summary=mk("div","battery-summary"),row=mk("div","battery-row"),range=mk("div","battery-range");
+    const summary=mk("div","battery-summary"),row=mk("div","battery-row");
+    const rangeLabel=hybrid?"Reported electric range":"Realistic range";
+    const range=this.historyButton(rangeLabel,"battery-range history-value",hybrid?ids.electric_range:ids.range);
+    this.rangeHistory=range;
+    this.socHistory=this.historyButton("Battery level","battery-history history-value",ids.soc);
     const barLabel=mk("div","bar-title");this.barLabel=barLabel;this.barState=mk("div","charging-label");this.limitText=mk("span");barLabel.append(this.barState,this.limitText);
     this.bar=mk("div","battery-track");this.bar.setAttribute("role","progressbar");this.bar.setAttribute("aria-label",this.t("Battery level"));flag(this.bar,"aria-valuemin",0);flag(this.bar,"aria-valuemax",100);
     this.socText=mk("span","battery-percent");this.socText.setAttribute("aria-hidden","true");
     this.fill=mk("div","battery-fill");this.fill.append(mk("div","shimmer"));this.target=mk("div","target");this.bar.append(this.fill,this.target,this.socText);
-    this.rangeText=mk("span");range.setAttribute("role","group");range.setAttribute("aria-label",this.t("Realistic range"));range.title=this.t("Realistic range");
-    range.append(icon("mdi:map-marker-distance"),this.rangeText);row.append(this.bar,range);
-    this.fuelBar=this.fuelPct=this.fuelRange=this.electricRange=null;
+    this.rangeText=mk("span");
+    range.append(icon("mdi:map-marker-distance"),this.rangeText);this.socHistory.append(this.bar);row.append(this.socHistory,range);
+    this.fuelBar=this.fuelPct=this.fuelRange=this.electricRange=this.fuelHistory=this.fuelRangeHistory=null;
     if(hybrid){
-      this.electricRange=this.rangeText;range.setAttribute("aria-label",this.t("Reported electric range"));range.title=this.t("Reported electric range");
+      this.electricRange=this.rangeText;
       this.bar.setAttribute("aria-label",this.t("Battery level"));
       const electricLabel=mk("div","hybrid-label");electricLabel.append(icon("mdi:lightning-bolt"),mk("span",undefined,this.t("Electric")));
       const fuelLabel=mk("div","hybrid-label");fuelLabel.append(icon("mdi:gas-station"),mk("span",undefined,this.t("Fuel")));
-      const fuelRow=mk("div","battery-row"),fuelR=mk("div","battery-range");
-      fuelR.setAttribute("role","group");fuelR.setAttribute("aria-label",this.t("Reported combustion range"));fuelR.title=this.t("Reported combustion range");
+      const fuelRow=mk("div","battery-row"),fuelR=this.historyButton("Reported combustion range","battery-range history-value",ids.fuel_range);
+      this.fuelRangeHistory=fuelR;this.fuelHistory=this.historyButton("Fuel level","battery-history history-value",ids.fuel_level);
       this.fuelRange=mk("span");fuelR.append(icon("mdi:map-marker-distance"),this.fuelRange);
       this.fuelBar=mk("div","battery-track fuel-track");this.fuelBar.setAttribute("role","progressbar");this.fuelBar.setAttribute("aria-label",this.t("Fuel level"));flag(this.fuelBar,"aria-valuemin",0);flag(this.fuelBar,"aria-valuemax",100);
       this.fuelPct=mk("span","battery-percent");this.fuelPct.setAttribute("aria-hidden","true");this.fuelBar.append(mk("div","battery-fill"),this.fuelPct);
-      fuelRow.append(this.fuelBar,fuelR);summary.setAttribute("class","battery-summary hybrid-ranges");summary.append(electricLabel,barLabel,row,fuelLabel,fuelRow);
+      this.fuelHistory.append(this.fuelBar);fuelRow.append(this.fuelHistory,fuelR);summary.setAttribute("class","battery-summary hybrid-ranges");summary.append(electricLabel,barLabel,row,fuelLabel,fuelRow);
     }else summary.append(barLabel,row);
     this.idleInfo=mk("div","idle-info");this.chargeInfo=mk("div","charge-info");this.infoSlot=mk("div","slot");this.infoSlot.append(this.idleInfo,this.chargeInfo);this.central.setAttribute("data-hide-charge",String(!!c.hide_charging_info));
     this.telemetry=mk("div","telemetry");this.foot=mk("div","foot");
@@ -461,7 +465,7 @@ export function createStudioCard(d,mode="dashboard"){
     const rangeState=state(hass,ids.range),attrs=rangeState?.attributes??{};
     const rangeText=format(hass,available(rangeState)?N(rangeState.state):null,attrs.unit_of_measurement||"km",0);
     const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
-    const stateModel=JSON.stringify([soc,rangeText,charge,values,state(hass,ids.trip_history)?.attributes?.display_trip,state(hass,ids.trip_history)?.attributes?.trips,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
+    const stateModel=JSON.stringify([soc,rangeText,charge,matching(hass,group.evcc),values,state(hass,ids.trip_history)?.attributes?.display_trip,state(hass,ids.trip_history)?.attributes?.trips,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
     if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge,rangeText);
       for(const m of this.markerNodes){
         if(m.windowControls){
@@ -495,12 +499,25 @@ export function createStudioCard(d,mode="dashboard"){
   updateOverview(group,c,ids,v,attrs,soc,charge,rangeText){
     const h=this._hass,label=this.t(charge.ready&&["idle","unknown"].includes(charge.kind)?"Ready to drive":LABELS[charge.kind]);
     this.central.setAttribute("data-state",charge.kind);this.badge.replaceChildren(icon(ICONS[charge.kind]),mk("span",undefined,label));
-    this.status.replaceChildren(...[["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["windows","Windows","mdi:car-door-lock"],["plug","Cable","mdi:power-plug"]].filter(([field])=>(field!=="lock"||!c.hide_overview_lock)&&(!!c[field]||field==="plug"&&group.evcc?.connected)).map(([field,name,ico])=>{const bit=mk("div","statusbit");const value=field==="plug"&&!c[field]?(charge.connected===true?this.t("Connected"):charge.connected===false?this.t("Disconnected"):"—"):v[c[field]]??"—";bit.append(icon(ico),mk("span",undefined,this.t(name)),mk("b",undefined,value));return bit;}));
+    this.status.replaceChildren(...[["lock","Lock","mdi:lock-outline"],["doors","Doors","mdi:car-door"],["windows","Windows","mdi:car-door-lock"],["plug","Cable","mdi:power-plug"]].filter(([field])=>(field!=="lock"||!c.hide_overview_lock)&&(!!c[field]||field==="plug"&&group.evcc?.connected)).map(([field,name,ico])=>{
+      // Open the configured status, never substitute a vehicle command or another car's shared wallbox.
+      const id=c[field]||(field==="plug"&&matching(h,group.evcc)?group.evcc?.connected:null);
+      const bit=this.historyButton(name,"statusbit history-value",id);
+      const value=field==="plug"&&!c[field]?(charge.connected===true?this.t("Connected"):charge.connected===false?this.t("Disconnected"):"—"):v[c[field]]??"—";
+      if(id&&state(h,id))bit.setAttribute("aria-label",this.t("Show history")+": "+this.t(name)+", "+value);
+      bit.append(icon(ico),mk("span",undefined,this.t(name)),mk("b",undefined,value));return bit;
+    }));
+    const labelHistory=(button,name,value,id)=>{if(id&&state(h,id))button.setAttribute("aria-label",this.t("Show history")+": "+this.t(name)+", "+value);};
     text(this.socText,format(h,soc,"%",0));text(this.rangeText,rangeText);
+    labelHistory(this.socHistory,"Battery level",format(h,soc,"%",0),ids.soc);
+    labelHistory(this.rangeHistory,"Realistic range",rangeText,ids.range);
     if(this.electricRange){
       text(this.electricRange,format(h,numeric(state(h,ids.electric_range),{"km":1}),"km",0));
       text(this.fuelRange,format(h,numeric(state(h,ids.fuel_range),{"km":1}),"km",0));
+      labelHistory(this.rangeHistory,"Reported electric range",this.electricRange.textContent,ids.electric_range);
+      labelHistory(this.fuelRangeHistory,"Reported combustion range",this.fuelRange.textContent,ids.fuel_range);
       const fuel=numeric(state(h,ids.fuel_level),{"%":1,"":1});const fill=Math.min(100,fuel??0);text(this.fuelPct,format(h,fuel,"%",0));this.fuelBar.setAttribute("style","--soc:"+fill+"%");this.fuelBar.title=fuel===null?this.t("Unavailable"):this.t("Fuel level")+": "+format(h,fuel,"%",1);
+      labelHistory(this.fuelHistory,"Fuel level",this.fuelPct.textContent,ids.fuel_level);
       if(fuel===null){this.fuelBar.removeAttribute("aria-valuenow");this.fuelBar.setAttribute("aria-valuetext",this.t("Unavailable"));}
       else {flag(this.fuelBar,"aria-valuenow",fill);this.fuelBar.setAttribute("aria-valuetext",format(h,fuel,"%",1));}
     }
@@ -535,10 +552,7 @@ export function createStudioCard(d,mode="dashboard"){
         rawRate*trip.consumption/trip.rawConsumption:null;
       const modeledCost=modelRate!==null&&trip.km>0;
       const rate=modeledCost?modelRate:rawRate;
-      const foot=modeledCost?this.t("Estimated total")+": "+format(h,modelRate*trip.km/100,unit,2):
-        actual?this.t("Total cost")+": "+format(h,trip.cost,unit,2):rough?
-        this.t("Estimated total")+": "+format(h,trip.estimatedCost,unit,2):this.t("Cost not available");
-      kpis.append(kpi(rough||modeledCost?"Estimated driving cost":"Avg. driving cost",rate,unit?unit+"/100 km":"",foot,2,
+      kpis.append(kpi(rough||modeledCost?"Estimated driving cost":"Avg. driving cost",rate,unit?unit+"/100 km":"","",2,
         history("display_trip_cost_rate",actual&&!modeledCost?"ledger_last_trip_cost_per_100km":null)));
     }
     this.idleInfo.replaceChildren(tripHead,kpis);

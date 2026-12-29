@@ -77,6 +77,13 @@ if(new URLSearchParams(location.search).has("layoutcheck")){
  let clicked=null;card.addEventListener("hass-more-info",e=>clicked=e.detail.entityId);
  card.idleInfo.querySelector("button.sd-kpi")?.click();
  document.body.dataset.historyclick=clicked==="sensor.demo_trip_distance"?"pass":"fail";
+ const clicks=[];
+ card.addEventListener("hass-more-info",e=>clicks.push(e.detail.entityId));
+ card.socHistory.click();card.rangeHistory.click();
+ for(const button of card.status.querySelectorAll("button"))button.click();
+ const costTile=card.idleInfo.querySelector(".sd-kpi:last-child");
+ document.body.dataset.statusclick=clicks.includes("sensor.battery")&&clicks.includes("sensor.range")&&clicks.includes("binary_sensor.demo_lock")&&clicks.includes("binary_sensor.demo_plug")?"pass":"fail";
+ document.body.dataset.compactcost=costTile&&!costTile.querySelector("small")?"pass":"fail";
  document.body.dataset.scrollcheck=stable?"pass":"fail";
  document.body.dataset.cardWidth=String(card.getBoundingClientRect().width);
  document.body.dataset.layoutcheck=initial&&stable&&view.hours===24&&view.mapCard.textContent.includes("24 h")?"pass":"fail";

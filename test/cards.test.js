@@ -659,7 +659,7 @@ test("Studio places the persistent SOC label inside the track and rounded range 
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({hide_analytics:true});card.hass=h;
  const summary=card.overview.children[2],row=summary.children[1];
  assert.equal(card.overview.children[1],card.hero);
- assert.equal(row.children[0],card.bar);assert.equal(row.children[1].children[1],card.rangeText);
+ assert.equal(row.children[0],card.socHistory);assert.equal(card.socHistory.children[0],card.bar);assert.equal(row.children[1].children[1],card.rangeText);
  assert.ok(card.bar.children.includes(card.socText));assert.ok(!card.fill.children.includes(card.socText));
  assert.equal(card.socText.textContent,"73 %");assert.equal(card.rangeText.textContent,"308 km");
  assert.equal(card.bar.attributes["aria-label"],"Akkustand");
@@ -803,13 +803,13 @@ test("Studio overview shows one live or completed trip, not the period totals, a
  const h={...hass,language:"de",config:{currency:"EUR"},states:{"sensor.a":mk("soc",55,"%"),"sensor.log":mk("trip_history",2,"",{trips:[{end:now-1,km:100,kwh:19}],display_trip:trip})}};
  const D=registry.get("ev-vehicle-studio"),S=registry.get("ev-studio-statistics"),card=new D();card.setConfig({});card.hass=h;
  assert.match(text(card.idleInfo),/Aktuelle Fahrt/);assert.match(text(card.idleInfo),/12.*km/);
- assert.match(text(card.idleInfo),/18,5/);assert.match(text(card.idleInfo),/Kosten nicht verfügbar/);assert.doesNotMatch(text(card.idleInfo),/100 km.*100 km.*100 km/);
+ assert.match(text(card.idleInfo),/18,5/);assert.match(text(card.idleInfo),/Ø Fahrtkosten —/);assert.doesNotMatch(text(card.idleInfo),/100 km.*100 km.*100 km/);
  const counts=card.details.card.children[0].children[1];card.showSection("insights");assert.equal(counts.hidden,true);
  const stats=new S();stats.setConfig({});stats.hass=h;assert.equal(stats.details.card.children[0].children[1].hidden,false);
  const updated=structuredClone(h.states);
  updated["sensor.log"].attributes.display_trip={...trip,phase:"complete",km:15,allocated_cost:1.2,cost_per_100km:8,currency:"EUR"};
  card.hass={...h,states:updated};card.showSection("auto");
- assert.match(text(card.idleInfo),/Letzte Fahrt/);assert.match(text(card.idleInfo),/15.*km/);assert.match(text(card.idleInfo),/1,2 EUR/);
+ assert.match(text(card.idleInfo),/Letzte Fahrt/);assert.match(text(card.idleInfo),/15.*km/);assert.match(text(card.idleInfo),/8.*EUR\/100 km/);assert.doesNotMatch(text(card.idleInfo),/1,2 EUR|Fahrtkosten gesamt/);
 });
 
 test("Studio shows manual and partial mix estimates distinctly, preserving actual-only averages",async()=>{
@@ -835,7 +835,7 @@ test("Studio displays previous consumption separately from the short-trip observ
  "sensor.a":mk("soc",99,"%"),"sensor.log":mk("trip_history",1,"",{trips:[{end:now-1,km:9,kwh:.748,...ref}],display_trip:{phase:"complete",km:9,min:25,consumption:8.31,low_soc_resolution:true,...ref}})}};
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
  assert.match(text(card.idleInfo),/8,3/);assert.doesNotMatch(text(card.idleInfo),/Ø vorherige Fahrten/);
- assert.match(text(card.idleInfo),/Kosten nicht verfügbar/);
+ assert.match(text(card.idleInfo),/Ø Fahrtkosten —/);
  card.showSection("insights");card.details.show("trips",true);
  assert.match(text(card.details.panel),/17,5 kWh\/100 km/);
  assert.match(text(card.details.panel),/keine Messung dieser Fahrt/);
@@ -894,7 +894,7 @@ test("Studio shows adaptive consumption as modeled, raw SOC remains visible",()=
  const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
  assert.match(text(card.idleInfo),/Verbrauch geschätzt.*16,5/);
  assert.doesNotMatch(text(card.idleInfo),/SOC-Rohschätzung/);
- assert.match(text(card.idleInfo),/7,05/);assert.doesNotMatch(text(card.idleInfo),/Rohkosten|Akkumix/);
+ assert.match(text(card.idleInfo),/7,05/);assert.doesNotMatch(text(card.idleInfo),/Rohkosten|Akkumix|Gesamt geschätzt/);
  card.showSection("insights");
  assert.match(text(card.details.panel),/Vorläufige Reichweite/);
  card.details.show("trips",true);assert.match(text(card.details.panel),/SOC-Rohschätzung.*8,3/);assert.match(text(card.details.panel),/Modellierter Verbrauch.*16,5/);
@@ -1017,4 +1017,31 @@ test("overview KPI history opens exact scoped numeric sensors and never calls a 
  assert.match(text(card.details.panel),/SOC-Rohschätzung.*18,7/);
  assert.match(text(card.details.panel),/Teilweise bekannter Akkumix.*45 %/);
  assert.match(text(card.details.panel),/Modellierte Kosten pro 100 km/);
+});
+
+test("overview battery, ranges and status open only selected entities, preserving hybrid separation",()=>{
+ const mk=(key,s,u,vehicle,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:vehicle,ev_analytics_name:vehicle,...attrs}});
+ const sources={lock:"binary_sensor.locked",doors:"binary_sensor.doors",windows:"binary_sensor.windows",plug:"binary_sensor.plug",lock_control:"lock.command"};
+ const h={...hass,states:{
+  "sensor.bat":mk("soc",64,"%","BYD",{ev_analytics_sources:sources}),
+  "sensor.range":mk("range",252,"km","BYD"),
+  "binary_sensor.locked":state("off",""),"binary_sensor.doors":state("off",""),"binary_sensor.windows":state("off",""),"binary_sensor.plug":state("on",""),"lock.command":state("locked",""),
+  "sensor.ford_profile":mk("vehicle","phev","","Ford",{ev_analytics_vehicle_type:"phev",ev_analytics_evcc:{vehicle:"select.car",value:"Ford",connected:"binary_sensor.wall"}}),
+  "sensor.ford_soc":mk("soc",40,"%","Ford",{ev_analytics_evcc:{vehicle:"select.car",value:"Ford",connected:"binary_sensor.wall"}}),"sensor.ford_er":mk("electric_range",21,"km","Ford"),"sensor.ford_fr":mk("fuel_range",380,"km","Ford"),"sensor.ford_tank":mk("fuel_level",104,"%","Ford"),
+  "select.car":state("BYD",""),"binary_sensor.wall":state("on","")
+ },callService:()=>{throw Error("No service calls");}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ const events=[];card.dispatchEvent=e=>events.push(e.detail.entityId);
+ card.socHistory.listeners.click();card.rangeHistory.listeners.click();
+ for(const button of card.status.children)button.listeners.click();
+ assert.deepEqual(events,["sensor.bat","sensor.range","binary_sensor.locked","binary_sensor.doors","binary_sensor.windows","binary_sensor.plug"]);
+ assert.equal(card.bar.attributes.role,"progressbar");
+ assert.ok(!events.includes("lock.command"));
+ card.cars.children[1].listeners.click();
+ for(const button of [card.socHistory,card.rangeHistory,card.fuelHistory,card.fuelRangeHistory])button.listeners.click();
+ assert.deepEqual(events.slice(-4),["sensor.ford_soc","sensor.ford_er","sensor.ford_tank","sensor.ford_fr"]);
+ assert.ok(!card.status.children[0].listeners.click,"Unmatched shared wallbox must not be opened");
+ card.hass={...h,states:{...h.states,"select.car":state("Ford","")}};
+ card.status.children[0].listeners.click();assert.equal(events.at(-1),"binary_sensor.wall");
+ assert.equal(card.fuelPct.textContent,"104 %");
 });

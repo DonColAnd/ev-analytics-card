@@ -66,7 +66,7 @@ const DE={
  "Cold / warm comparison":"Kalt-/Warmvergleich","Cold":"Kalt","Warm":"Warm","Comparable trip distances only. Cold: up to 5 °C. Warm: 15 °C and above.":"Nur ähnliche Fahrtstrecken. Kalt: bis 5 °C. Warm: ab 15 °C.",
  "This period needs at least three cold and three warm trips of a similar distance.":"Für den Vergleich braucht es im Zeitraum mindestens drei kalte und drei warme Fahrten ähnlicher Länge.",
  "Range forecast":"Reichweitenprognose","Range at 100%":"Reichweite bei 100 %","Predicted use":"Verbrauchsprognose","Why this range?":"Warum diese Reichweite?",
- "SOC-based raw readings":"SOC-Rohwerte","Raw SOC estimate":"SOC-Rohschätzung","Model estimated consumption":"Modellierter Verbrauch","Raw cost per 100 km":"Rohkosten pro 100 km","Modeled cost per 100 km":"Modellierte Kosten pro 100 km","Provisional range from aggregated trips":"Vorläufige Reichweite aus zusammengefassten Fahrten",
+ "SOC-based raw readings":"SOC-Rohwerte","Raw SOC estimate":"SOC-Rohschätzung","Model estimated consumption":"Modellierter Verbrauch","Raw cost per 100 km":"Rohkosten pro 100 km","Modeled total cost":"Modellierte Gesamtkosten","Total trip cost":"Fahrtkosten gesamt","Modeled cost per 100 km":"Modellierte Kosten pro 100 km","Provisional range from aggregated trips":"Vorläufige Reichweite aus zusammengefassten Fahrten",
  "Previous driving average":"Ø vorherige Fahrten","Reference is based on earlier completed trips, not a measurement of this trip.":"Vergleichswert aus früheren abgeschlossenen Fahrten, keine Messung dieser Fahrt.","Consumption is uncertain due to SOC resolution.":"Verbrauch ist ungenau: Die Akkustandsauflösung ist zu grob.","Provisional range":"Vorläufige Reichweite",
  "Learning samples":"Lernfahrten","Similar-temperature samples":"Fahrten bei ähnlicher Temperatur","Charge reference":"Ladereferenz",
  "EVCC session":"EVCC-Ladevorgang","Other charging":"Ladung ohne EVCC","In progress":"Läuft noch","Battery gain (estimated)":"Akku-Zuwachs (geschätzt)",
@@ -251,7 +251,13 @@ export function studioDetails(owner,d,onCharging=null){
    const rawCost=actual??rough,currency=(actual!==null?d.currency:d.estimated_trip_currency)??current.currency;
    if(rawCost!==null){
      values.push(["Raw cost per 100 km",money(rawCost,currency)]);
-     if(model!==null&&positive(raw))values.push(["Modeled cost per 100 km","≈ "+money(rawCost*model/raw,currency)]);
+     if(model!==null&&positive(raw)){
+       values.push(["Modeled cost per 100 km","≈ "+money(rawCost*model/raw,currency)]);
+       if(positive(nz(d.km)))values.push(["Modeled total cost","≈ "+money(rawCost*model/raw*d.km/100,currency)]);
+     }else{
+       const total=nz(actual!==null?d.allocated_cost:d.estimated_trip_cost);
+       if(total!==null)values.push(["Total trip cost",(actual===null?"≈ ":"")+money(total,currency)]);
+     }
    }
    if(actual===null&&rough!==null)box.append(hint(t(d.estimated_trip_cost_basis==="manual_tariff"?"Manual trip price":d.estimated_trip_cost_basis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(d.estimated_trip_cost_basis==="partial_mix"&&nz(d.estimated_trip_price_coverage)!==null?" ("+percent(nz(d.estimated_trip_price_coverage))+")":"")));
    if(d.low_soc_resolution===true)box.append(hint("Consumption is uncertain due to SOC resolution."));
@@ -272,7 +278,7 @@ export function studioDetails(owner,d,onCharging=null){
      const raw=rate(r),rawCost=full&&positive(r.km)?100*r.allocatedCost/r.km:rough!==null?r.estimatedRate:null;
      metrics.push(["Model estimated consumption",format(r.estimatedConsumption,"kWh/100 km",1)],["Raw SOC estimate",format(raw,"kWh/100 km",1)]);
      if(positive(raw)&&rawCost!==null&&Number.isFinite(rawCost)){
-       metrics.push(["Raw cost per 100 km",money(rawCost,current.currency)],["Modeled cost per 100 km","≈ "+money(rawCost*r.estimatedConsumption/raw,current.currency)]);
+       metrics.push(["Raw cost per 100 km",money(rawCost,current.currency)],["Modeled cost per 100 km","≈ "+money(rawCost*r.estimatedConsumption/raw,current.currency)],["Modeled total cost","≈ "+money(rawCost*r.estimatedConsumption/raw*r.km/100,current.currency)]);
      }
    }
    if(r.referenceConsumption!==null&&positive(r.referenceKm))metrics.push(["Previous driving average",format(r.referenceConsumption,"kWh/100 km",1)+" · "+format(r.referenceKm,"km",0)]);
