@@ -171,6 +171,42 @@ class TrackerTests(unittest.TestCase):
         self.assertGreater(self.t.last_trip_id, old_id)
         self.assertEqual(result["trip_energy"], 1.496)
 
+    def test_action_telemetry_delayed_first_odometer_and_bounded_correction(self):
+        def read(t, km, ignition=False):
+            return self.sample(t, km, 70, ignition, electric_only=False, delayed_action_telemetry=True)
+        read(100, 700, True)
+        read(220, 700)
+        self.assertIsNone(read(900, 700)["trip_distance"])
+        restored=Tracker.from_store(asdict(self.t), 304, None)
+        self.t=restored
+        self.assertEqual(read(950, 710)["trip_distance"],10)
+        self.assertEqual(read(1300, 712)["trip_distance"],12)
+        self.assertEqual(self.t.last_trip_seconds,120)
+        self.assertEqual(read(1421, 715)["trip_distance"],12)
+
+    def test_action_telemetry_new_drive_does_not_absorb_unresolved_stop(self):
+        def read(t, km, ignition=False):
+            return self.sample(t, km, 70, ignition, electric_only=False, delayed_action_telemetry=True)
+        read(100, 700, True)
+        read(220, 700)
+        read(600, 700)
+        read(700, 704, True)
+        self.assertEqual(self.t.trip_start_at,700)
+        self.assertEqual(self.t.trip_start_km,704)
+        read(760, 707)
+        result=read(1060, 707)
+        self.assertEqual(result["trip_distance"],3)
+        self.assertEqual(self.t.last_trip_seconds,60)
+
+    def test_action_telemetry_does_not_attribute_expired_unresolved_trip(self):
+        def read(t, km, ignition=False):
+            return self.sample(t, km, 70, ignition, electric_only=False, delayed_action_telemetry=True)
+        read(100,700,True)
+        read(220,700)
+        read(900,700)
+        self.assertIsNone(read(1421,720)["trip_distance"])
+        self.assertIsNone(self.t.trip_start_at)
+
     def test_empty_hybrid_candidate_not_saved_even_without_history(self):
         self.sample(100, 700, 75, True, electric_only=False)
         self.sample(120, 700, 75, electric_only=False)

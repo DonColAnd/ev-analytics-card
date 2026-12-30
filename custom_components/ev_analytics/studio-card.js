@@ -1,4 +1,4 @@
-import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.25";
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.26";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=8";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -28,6 +28,14 @@ const validTime=s=>{
   const t=Date.parse(s.state);
   return Number.isFinite(t)?t:null;
 };
+// A provider timestamp is distinct from Home Assistant's cache-update time.
+export function vehicleFreshness(hass, ids) {
+ const source=state(hass,ids.polling_profile),a=source?.attributes??{};
+ if(!available(source)||a.poll_vehicle_timestamp_configured!==true)return null;
+ const timestamp=typeof a.poll_vehicle_timestamp==="string"?Date.parse(a.poll_vehicle_timestamp):NaN;
+ const age=N(a.poll_vehicle_data_age);
+ return Number.isFinite(timestamp)&&age!==null&&age>=0?{timestamp:a.poll_vehicle_timestamp,minutes:Math.floor(age/60)}:{timestamp:null,minutes:null};
+}
 const stateText=s=>available(s)?String(s.state):null;
 const modeText=(raw,lang="en")=>({pv:"PV",minpv:"Min+PV",now:lang==="de"?"Sofortladen":"Fast",off:lang==="de"?"Aus":"Off",smart:"Smart"}[String(raw).toLowerCase()]??raw);
 const solarMode=raw=>["pv","solar","pv-überschuss","solar charging"].includes(String(raw).trim().toLowerCase());
@@ -133,7 +141,7 @@ const DE={
  "Vehicle sections":"Fahrzeugbereiche","Car":"Auto","Charge history":"Laden",
  "Battery level":"Akkustand","Realistic range":"Reale Reichweite","Target":"Ladeziel","Parked":"Geparkt",
  "Connected · waiting":"Verbunden · wartet","Charging":"Lädt","Solar charging":"PV-Laden","Charge complete":"Ladung abgeschlossen",
- "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","All windows":"Alle Fenster","Open all windows":"Alle Fenster öffnen","Close all windows":"Alle Fenster schließen","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
+ "Charging error":"Ladefehler","Ready to drive":"Fahrbereit","Battery updated":"Akku aktualisiert","Vehicle data":"Fahrzeugdaten","Vehicle data age unknown":"Alter der Fahrzeugdaten unbekannt","Status unknown":"Status unbekannt","Lock":"Verriegelung","Doors":"Türen","Windows":"Fenster","All windows":"Alle Fenster","Open all windows":"Alle Fenster öffnen","Close all windows":"Alle Fenster schließen","Cable":"Ladekabel","Connected":"Verbunden","Disconnected":"Getrennt",
  "Show history":"Verlauf anzeigen","Estimated":"Geschätzt","Low resolution":"Grobe Schätzung","Current trip":"Aktuelle Fahrt","Finishing trip":"Fahrt wird abgeschlossen","Distance":"Strecke","Avg. use":"Ø Verbrauch","Avg. driving cost":"Ø Fahrtkosten","Duration":"Fahrzeit","Total cost":"Fahrtkosten gesamt","Cost not available":"Kosten nicht verfügbar","No trip recorded":"Noch keine Fahrt erfasst","Electric":"Elektro","Fuel":"Kraftstoff","Since last charge":"Seit letzter Ladung","Range at 100%":"Reichweite bei 100%","Last trip":"Letzte Fahrt","Predicted use":"Verbrauchsprognose",
  "Odometer":"Kilometerstand","Cabin":"Innen","Outside":"Außen","Updated":"Aktualisiert","Location":"Standort","Energy added":"Geladene Energie",
  "Remaining":"Restzeit","Finish":"Ladeende","Cost so far":"Bisherige Kosten","PV share":"PV-Anteil","Swipe for overview":"Zur Übersicht wischen",
@@ -465,7 +473,7 @@ export function createStudioCard(d,mode="dashboard"){
     const rangeState=state(hass,ids.range),attrs=rangeState?.attributes??{};
     const rangeText=format(hass,available(rangeState)?N(rangeState.state):null,attrs.unit_of_measurement||"km",0);
     const values=Object.fromEntries([...new Set([...Object.values(ids),...Object.values(group.settings).filter(v=>typeof v==="string"),...(group.settings.markers??[]).flatMap(m=>[m.entity,m.control])].filter(Boolean))].map(id=>[id,formatUltra(hass,id)]));
-    const stateModel=JSON.stringify([soc,rangeText,charge,matching(hass,group.evcc),values,state(hass,ids.trip_history)?.attributes?.display_trip,state(hass,ids.trip_history)?.attributes?.trips,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
+    const stateModel=JSON.stringify([vehicleFreshness(hass,ids),soc,rangeText,charge,matching(hass,group.evcc),values,state(hass,ids.trip_history)?.attributes?.display_trip,state(hass,ids.trip_history)?.attributes?.trips,this.markerNodes.map(m=>[controlAvailable(state(hass,m.entity),m.entity),...(m.windowControls??[]).map(control=>controlAvailable(state(hass,control.entity),control.entity))]),attrs.full_range,attrs.soc_updated,attrs.odometer_updated,attrs.charge_reference_source,attrs.range_basis,attrs.outside_temperature_c,attrs.learned_ranges,attrs.comparable_temperature_samples]);
     if(stateModel!==this.modelKey){this.modelKey=stateModel;this.updateOverview(group,c,ids,values,attrs,soc,charge,rangeText);
       for(const m of this.markerNodes){
         if(m.windowControls){
@@ -564,7 +572,12 @@ export function createStudioCard(d,mode="dashboard"){
     for(const [key,name,value] of rows)if(configured[key])grid.append(this.tile(name,value));
     this.chargeInfo.replaceChildren(chargeHead,grid);
     this.telemetry.replaceChildren(...[["Odometer",ids.odometer,"mdi:car",!c.hide_odometer],["Cabin",c.cabin_temperature,"mdi:thermometer",!c.hide_temperatures],["Outside",c.outdoor_temperature,"mdi:thermometer",!c.hide_temperatures]].filter(([,id,,show])=>id&&show).map(([name,id,ico])=>{const a=this.historyButton(name,"telemetry-value",id);a.append(icon(ico),mk("span",undefined,this.t(name)+": "+(v[id]??"—")));return a;}));
-    this.foot.replaceChildren();if(attrs.soc_updated){const a=mk("div");a.append(icon("mdi:clock-outline"),mk("span",undefined,this.t("Battery updated")+" "+(dateText(attrs.soc_updated,h?.locale?.language||h?.language,h?.config?.time_zone)??"—")));this.foot.append(a);}
+    this.foot.replaceChildren();const fresh=vehicleFreshness(h,ids);if(fresh){const a=mk("div");
+    const age=fresh.minutes===null?null:fresh.minutes>=60?`${Math.floor(fresh.minutes/60)} h ${fresh.minutes%60} min`:`${fresh.minutes} min`;
+    a.append(icon("mdi:clock-outline"),mk("span",undefined,age===null?this.t("Vehicle data age unknown"):this.t("Vehicle data")+": "+age));
+    if(fresh.timestamp)a.title=dateText(fresh.timestamp,h?.locale?.language||h?.language,h?.config?.time_zone)??fresh.timestamp;
+    this.foot.append(a);
+    }else if(attrs.soc_updated){const a=mk("div");a.append(icon("mdi:clock-outline"),mk("span",undefined,this.t("Battery updated")+" "+(dateText(attrs.soc_updated,h?.locale?.language||h?.language,h?.config?.time_zone)??"—")));this.foot.append(a);}
   }
   updateAnalytics(group,c,ids,v,attrs){
     const h=this._hass;

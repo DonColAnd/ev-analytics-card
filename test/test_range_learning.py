@@ -26,6 +26,19 @@ class TestLearning(unittest.TestCase):
         self.assertEqual(len(m.trips),1)
         self.assertEqual(m.bucket_km,0)
 
+    def test_action_correction_keeps_pending_history_during_charging(self):
+        m=model.RangeLearner()
+        before={"trip_start_at":100,"trip_start_soc":70,"off_since":220,"last_trip_id":None}
+        current=SimpleNamespace(trip_start_at=None,last_trip_id=42,last_trip_km=8,charged_in_trip=False,
+                                last_trip_soc_drop=None,last_trip_seconds=120,correction_until=1420)
+        m.observe(before,current,520,708,70,10,False,False)
+        self.assertEqual(m.pending["until"],1420)
+        current.last_trip_km=10
+        m.observe({"trip_start_at":None},current,1000,710,72,10,True,False)
+        self.assertEqual(m.pending["km"],10)
+        m.observe({"trip_start_at":None},current,1421,710,72,10,False,False)
+        self.assertEqual([(t["km"],t["min"]) for t in m.trips],[(10,2)])
+
     def test_soc_grid_and_adaptive_short_trip_estimate(self):
         now=1800000000
         # Five raw, whole-percent measurements totaling 50 km and 7.48 kWh.

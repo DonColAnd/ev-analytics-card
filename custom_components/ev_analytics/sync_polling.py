@@ -1,6 +1,6 @@
 """Optional action-based sync. No periodic parked vehicle wake-ups."""
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 from time import time
 
@@ -115,6 +115,8 @@ class SyncPollingController:
             "poll_phone_connected": self.phone(),
             "poll_sync_action": plan.action,
             "poll_vehicle_data_age": round(now - freshness) if freshness is not None else None,
+            "poll_vehicle_timestamp_configured": bool(self.data.get(POLL_FRESHNESS)),
+            "poll_vehicle_timestamp": datetime.fromtimestamp(freshness, timezone.utc).isoformat() if freshness is not None else None,
             "poll_remote_remaining": self.budget.remaining(now) if self.budget else None,
             "poll_remote_cooldown": self.budget.cooldown if self.budget else None,
         }

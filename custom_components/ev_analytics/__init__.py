@@ -25,7 +25,7 @@ from .range_learning import RangeLearner, outside_celsius
 from .polling import PollingController
 from .polling_policy import POLL_ENABLED, POLL_MODE, POLL_LAYOUT
 from .sync_polling import SyncPollingController
-from .sync_policy import POLL_ACTIONS
+from .sync_policy import POLL_ACTIONS, POLL_FRESHNESS
 
 PLATFORMS = [Platform.BINARY_SENSOR, Platform.SENSOR]
 CARD_URL = "/ev_analytics/ev-analytics-card.js"
@@ -205,6 +205,9 @@ class Runtime:
             currency=self.hass.config.currency, session_cost=session_cost, session_rate=session_rate, cost_at=cost_at, rate_at=rate_at,
             pv_share=pv_share, pv_at=pv_state.last_updated.timestamp() if pv_share is not None else None,
             electric_only=self.electric_only, plug_in=self.vehicle_type!=HYBRID,
+            delayed_action_telemetry=(self.data.get(POLL_LAYOUT)==POLL_ACTIONS
+                                      and bool(self.data.get(POLL_FRESHNESS))
+                                      and self.poller is not None),
         )
         self.learner.observe(before, self.tracker, now, km, soc, temperature,
                              charging is True or (wall_charging is True and wall_for_vehicle), self.learn)
@@ -288,7 +291,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.25")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.26")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

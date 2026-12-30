@@ -10,6 +10,7 @@ DIST_MIN = 20.0
 SOC_MIN = 5.0
 STOP_DELAY = 300.0
 CORRECTION_WINDOW = 300.0
+ACTION_CORRECTION_WINDOW = 900.0
 PARK_TOLERANCE_KM = 0.1
 INFERRED_RISE = 2.0
 MAX_CHARGES = 40
@@ -509,7 +510,8 @@ class Tracker:
                 wall_for_vehicle=False, grid_total=None, home_price=None,
                 other_price=None, driving_price=None, efficiency=.9, currency="EUR",
                 session_cost=None, session_rate=None, cost_at=None, rate_at=None, opening_rate=None,
-                pv_share=None, pv_at=None, electric_only=True, plug_in=True):
+                pv_share=None, pv_at=None, electric_only=True, plug_in=True,
+                delayed_action_telemetry=False):
         if not valid(km):
             km = None
         if not valid(soc, 0, 100):
@@ -530,6 +532,17 @@ class Tracker:
 
         active_signal = ignition is True or phone is True
         stopped_signal = ignition is False and (phone is not True or explicit)
+        correction_window = ACTION_CORRECTION_WINDOW if delayed_action_telemetry else CORRECTION_WINDOW
+        # When the push source goes ready again after a confirmed stop, an
+        # unresolved zero-distance candidate must not absorb the next drive.
+        # A reading received at the new start cannot be assigned reliably.
+        if (delayed_action_telemetry and self.trip_start_at is not None
+                and self.off_since is not None and now-self.off_since >= STOP_DELAY
+                and (active_signal or now-self.off_since > STOP_DELAY+correction_window)
+                and self.last_km == self.trip_start_km):
+            self.trip_start_km = self.trip_start_soc = self.trip_start_at = self.off_since = self.trip_stop_soc = None
+            self.correction_start = self.correction_until = None
+            self.charged_in_trip = False
         if self.trip_start_at is None and active_signal and not explicit and km is not None:
             self.trip_start_km, self.trip_start_soc, self.trip_start_at = km, soc, now
             self.correction_start = self.correction_until = self.off_since = None
@@ -556,7 +569,7 @@ class Tracker:
                 # but never replace the previous completed trip with 0 km.
                 if (explicit or now-self.off_since >= STOP_DELAY) and km is not None and km >= self.trip_start_km:
                     moved = km > self.trip_start_km
-                    if not moved and now-self.off_since < STOP_DELAY+CORRECTION_WINDOW:
+                    if not moved and now-self.off_since < STOP_DELAY+correction_window:
                         # Keep a late odometer opportunity even if charging
                         # starts first; never use charging SOC for consumption.
                         if explicit:
@@ -571,7 +584,8 @@ class Tracker:
                         self.last_trip_km = km-self.trip_start_km
                         self.last_trip_seconds = max(0,self.off_since-self.trip_start_at)
                         self.correction_start = self.trip_start_km
-                        self.correction_until = now+CORRECTION_WINDOW
+                        self.correction_until = (self.off_since+STOP_DELAY+correction_window
+                                                 if delayed_action_telemetry else now+correction_window)
                         self.last_trip_kwh = self.last_trip_soc_drop = self.last_trip_cost = None
                         self.last_trip_end = round(self.off_since)
                         self.last_trip_id=max(round(now*1000),(self.last_trip_id or 0)+1)

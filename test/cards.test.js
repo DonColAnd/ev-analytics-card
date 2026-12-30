@@ -21,6 +21,17 @@ const hass = { language:"en", states: {"sensor.distance":state("20","km"),"senso
 const text = el => [el.textContent, ...(el.children ?? []).map(text)].join(" ");
 const tick = () => new Promise(resolve => setImmediate(resolve));
 
+const {vehicleFreshness}=await import("../custom_components/ev_analytics/studio-card.js");
+test("vehicle data age uses configured provider rather than HA last_updated",()=>{
+ const ids={polling_profile:"sensor.poll"}, timestamp="2026-12-30T16:41:08+00:00";
+ const h={states:{"sensor.poll":{state:"control_parked_push",last_updated:"2026-12-30T22:11:47Z",attributes:{poll_vehicle_timestamp_configured:true,poll_vehicle_timestamp:timestamp,poll_vehicle_data_age:19800}}}};
+ assert.deepEqual(vehicleFreshness(h,ids),{timestamp,minutes:330});
+ h.states["sensor.poll"].attributes.poll_vehicle_timestamp=null;
+ assert.deepEqual(vehicleFreshness(h,ids),{timestamp:null,minutes:null});
+ h.states["sensor.poll"].attributes.poll_vehicle_timestamp_configured=false;
+ assert.equal(vehicleFreshness(h,ids),null);
+});
+
 test("strict state number parsing preserves zero and rejects missing states", () => {
   for (const value of ["unavailable", "unknown", "", "  ", null, true, Infinity, []]) assert.equal(numberOf(value), null);
   assert.equal(numberOf("0"), 0);

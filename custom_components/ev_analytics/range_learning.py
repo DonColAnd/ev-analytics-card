@@ -189,13 +189,13 @@ class RangeLearner:
     def observe(self, before, tracker, now, km, soc, temperature, charging, learning=True):
         previous_trip = before.get("trip_start_at") is not None
         active_trip = tracker.trip_start_at is not None
-        new_trip = not previous_trip and active_trip
+        new_trip = active_trip and (not previous_trip or before.get("trip_start_at") != tracker.trip_start_at)
 
         if self.pending is not None:
-            if not active_trip and not previous_trip and now <= self.pending["until"] and not charging:
+            if not active_trip and not previous_trip and now <= self.pending["until"] and (not charging or self.pending.get("late_odometer")):
                 if isinstance(tracker.last_trip_km, (float, int)):
                     self.pending["km"] = max(self.pending["km"], tracker.last_trip_km)
-            if new_trip or now >= self.pending["until"] or charging:
+            if new_trip or now >= self.pending["until"] or (charging and not self.pending.get("late_odometer")):
                 self._accept_pending(learning)
 
         if new_trip:
@@ -223,8 +223,10 @@ class RangeLearner:
                     temp = round(self.trip_temp_sum / self.trip_temp_km, 1)
                 duration = getattr(tracker, "last_trip_seconds", None)
                 energy = getattr(tracker, "last_trip_kwh", None)
+                until = getattr(tracker, "correction_until", None) or now + CORRECTION_WINDOW
                 self.pending = {"km": tracker.last_trip_km, "soc": drop,
-                                "until": now + CORRECTION_WINDOW, "temp": temp,
+                                "late_odometer": until > now + CORRECTION_WINDOW,
+                                "until": until, "temp": temp,
                                 "temp_km": self.trip_temp_km, "train": learning,
                                 "ended_at": round(before.get("off_since") or now),
                                 "minutes": round(duration / 60, 1) if duration is not None else None,
