@@ -1056,3 +1056,14 @@ test("overview battery, ranges and status open only selected entities, preservin
  card.status.children[0].listeners.click();assert.equal(events.at(-1),"binary_sensor.wall");
  assert.equal(card.fuelPct.textContent,"104 %");
 });
+
+
+test("coarse zero-drop cost and distance since charge appear as clickable sensor values",()=>{
+ const mk=(key,s,u,attrs={})=>({state:String(s),attributes:{unit_of_measurement:u,ev_analytics_key:key,ev_analytics_vehicle:"A",ev_analytics_name:"EV",...attrs}});
+ const display={phase:"complete",km:2,min:8,consumption:null,estimated_consumption:22.58,estimated_trip_cost:.19,estimated_trip_cost_per_100km:9.68,estimated_trip_currency:"EUR",estimated_trip_cost_basis:"partial_mix",estimated_trip_price_coverage:45};
+ const h={...hass,language:"de",config:{currency:"EUR"},states:{"sensor.a":mk("soc",58,"%"),"sensor.since":mk("since_charge",160,"km"),"sensor.rate":mk("display_trip_cost_rate",9.68,"EUR/100 km"),"sensor.log":mk("trip_history",1,"",{display_trip:display})}};
+ const card=new (registry.get("ev-vehicle-studio"))();card.setConfig({});card.hass=h;
+ assert.match(text(card.idleInfo),/Geschätzte Fahrtkosten/);assert.match(text(card.idleInfo),/9,68/);
+ assert.match(text(card.telemetry),/Seit letzter Ladung.*160/);
+ const events=[];card.dispatchEvent=e=>events.push(e);card.telemetry.children[0].listeners.click();assert.equal(events[0].detail.entityId,"sensor.since");
+});

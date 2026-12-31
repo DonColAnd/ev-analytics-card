@@ -89,6 +89,11 @@ def apply_event(state, event, currency):
     km, energy = event.get("km"), event.get("energy")
     km = km if number(km, 0) else 0.0
     state["total_km"] += km
+    # Capture the price of the known mix BEFORE consuming this trip. Even a
+    # whole-percent SOC sensor with no observed drop has a historical price
+    # basis. This metadata never allocates modelled energy to the ledger.
+    mix_rate = state["value"] / state["known"] if state["known"] > EPS else None
+    mix_coverage = state["known"] / state["energy"] if state["energy"] > EPS else None
     coverage, cost, known_cost = None, None, None
     if number(energy, EPS) and state["energy"] > EPS:
         # If telemetry claims more driving energy than was accounted for, the
@@ -108,6 +113,7 @@ def apply_event(state, event, currency):
     reconcile(state, after)
     result = {"record_id":event["id"],"cost":cost,"known_cost":known_cost,
               "coverage":coverage,"km":km,"energy":energy,
+              "mix_rate":mix_rate,"mix_coverage":mix_coverage,
               "cost_per_km":cost/km if cost is not None and km>0 else None}
     state["last_trip"] = result
     return result
@@ -157,7 +163,9 @@ def post_trip(ledger, record_id, start, start_soc, end_soc, capacity, km, energy
 
 def preview_trip(ledger, start, start_soc, end_soc, capacity, km, energy):
     """Preview allocation with the same rules as posting, without mutating the ledger."""
-    if not ledger or not number(start) or start < ledger["started"] or not number(km, EPS) or not number(energy, EPS):
+    if not ledger or not number(start) or start < ledger["started"] or not number(km, EPS):
+        return None
+    if not number(energy, EPS) and not (number(start_soc,0,100) and start_soc == end_soc):
         return None
     return apply_event(deepcopy(ledger["state"]), {"kind":"trip","id":None,
         "before":battery_energy(start_soc,capacity), "after":battery_energy(end_soc,capacity),
@@ -228,6 +236,33 @@ def estimate_trip_cost(allocation, energy, km, price, efficiency, price_currency
     return {"estimated_trip_cost":round(cost,2),"estimated_trip_cost_per_100km":round(100*cost/km,2),
             "estimated_trip_currency":currency,"estimated_trip_cost_basis":basis,
             "estimated_trip_price_coverage":round(coverage*100,1) if number(coverage,0,1) else None}
+
+
+def estimate_model_trip_cost(allocation, model, km, price, efficiency, price_currency, ledger_currency, price_source=None):
+    """Display-only cost for a coarse-SOC trip without measured energy.
+
+    Use a saved tariff or the known mix AT THE TRIP, never today's mix. The
+    effective stored-energy rate already includes charging losses. Unknown
+    portions may be extrapolated only as an explicitly labelled estimate.
+    """
+    if not model or not number(model.get("estimated_consumption"), EPS) or not number(km, EPS):
+        return {}
+    energy = model["estimated_consumption"] * km / 100
+    a = allocation or {}
+    known_mix = number(a.get("mix_rate")) and number(a.get("mix_coverage"),EPS,1+EPS) and isinstance(ledger_currency,str) and ledger_currency
+    if known_mix and a["mix_coverage"] >= 1-EPS:
+        rate, currency, basis = a["mix_rate"], ledger_currency, "modelled_mix"
+    elif number(price,0,10) and number(efficiency,.5,1) and isinstance(price_currency,str) and price_currency:
+        rate, currency, basis = price/efficiency, price_currency, "manual_tariff" if price_source=="manual" else "replacement_tariff"
+    elif known_mix:
+        rate, currency, basis = a["mix_rate"], ledger_currency, "partial_mix"
+    else:
+        return {}
+    coverage = a.get("mix_coverage")
+    return {"estimated_trip_cost":round(energy*rate,2),
+            "estimated_trip_cost_per_100km":round(model["estimated_consumption"]*rate,2),
+            "estimated_trip_currency":currency,"estimated_trip_cost_basis":basis,
+            "estimated_trip_price_coverage":round(100*coverage,1) if number(coverage,0,1+EPS) else None}
 
 
 def summary(ledger, soc=None, capacity=None, active_charge=None):

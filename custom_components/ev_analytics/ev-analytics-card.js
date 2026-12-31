@@ -1,5 +1,5 @@
-import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.26";
-import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.26";
+import { createWallboxCard } from "./wallbox-card.js?v=0.8.2-alpha.27";
+import { createStudioCard } from "./studio-card.js?v=0.8.2-alpha.27";
 const DEFINITIONS = {
   vehicle: {
     tag: "ev-vehicle-overview", title: "Vehicle Overview", description: "Battery, range, and odometer",

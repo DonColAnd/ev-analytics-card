@@ -1,4 +1,4 @@
-import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.26";
+import {studioDetails, DETAIL_CSS} from "./studio-details.js?v=0.8.2-alpha.27";
 import {markerLayout,studioSettings,makeImageFrame,FRAME_CSS,createMarkerEditor} from "./marker-editor.js?v=8";
 /* EV Analytics Studio. Presentation only: all data is read from HA entities
  * and all vehicle actions open native HA dialogs. No polling or car commands. */
@@ -571,7 +571,7 @@ export function createStudioCard(d,mode="dashboard"){
       ["target","Target",format(h,f.target,"%",0)],["cost","Cost so far",format(h,f.cost,charge.currency,2)],["pv","PV share",format(h,f.pv,"%",0)]];
     for(const [key,name,value] of rows)if(configured[key])grid.append(this.tile(name,value));
     this.chargeInfo.replaceChildren(chargeHead,grid);
-    this.telemetry.replaceChildren(...[["Odometer",ids.odometer,"mdi:car",!c.hide_odometer],["Cabin",c.cabin_temperature,"mdi:thermometer",!c.hide_temperatures],["Outside",c.outdoor_temperature,"mdi:thermometer",!c.hide_temperatures]].filter(([,id,,show])=>id&&show).map(([name,id,ico])=>{const a=this.historyButton(name,"telemetry-value",id);a.append(icon(ico),mk("span",undefined,this.t(name)+": "+(v[id]??"—")));return a;}));
+    this.telemetry.replaceChildren(...[["Odometer",ids.odometer,"mdi:car",!c.hide_odometer],["Since last charge",ids.since_charge,"mdi:map-marker-distance",!c.hide_odometer],["Cabin",c.cabin_temperature,"mdi:thermometer",!c.hide_temperatures],["Outside",c.outdoor_temperature,"mdi:thermometer",!c.hide_temperatures]].filter(([,id,,show])=>id&&show).map(([name,id,ico])=>{const a=this.historyButton(name,"telemetry-value",id);a.append(icon(ico),mk("span",undefined,this.t(name)+": "+(v[id]??"—")));return a;}));
     this.foot.replaceChildren();const fresh=vehicleFreshness(h,ids);if(fresh){const a=mk("div");
     const age=fresh.minutes===null?null:fresh.minutes>=60?`${Math.floor(fresh.minutes/60)} h ${fresh.minutes%60} min`:`${fresh.minutes} min`;
     a.append(icon("mdi:clock-outline"),mk("span",undefined,age===null?this.t("Vehicle data age unknown"):this.t("Vehicle data")+": "+age));

@@ -351,3 +351,5 @@ No fictitious battery capacity or zero-cost record is generated. Existing
 binary mappings continue to work; reconfigure to raw entities without
 manually creating helpers. Completed histories remain intact when changing the
 ready-status source (an incomplete trip is reset).
+
+**Alpha 27:** Short trips with unchanged coarse SOC can display a clearly estimated cost using the same modelled consumption and the historical known battery mix or saved trip tariff. No synthetic energy or cost is posted to the ledger; unpriced amounts remain unknown. The existing distance-since-charge sensor is shown in Studio. Numeric consumption, trip/session amounts, prices, coverage and distance are eligible for Home Assistant long-term statistics; cumulative corrected ledger totals use `total`, odometer and cumulative driving energy retain `total_increasing`. The new recent distance-weighted consumption sensor uses qualifying trips (up to 40, recent 30 days), not a simple average of individual trip percentages. Statistics begin when recording is enabled and do not retroactively recreate missing history.

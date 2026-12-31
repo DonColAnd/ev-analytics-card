@@ -339,6 +339,9 @@
       "last_charge_observed_cost": {
         "name": "Last observed charge EVCC cost"
       },
+      "average_consumption": {
+        "name": "Recent distance-weighted consumption"
+      },
       "expected_consumption": {
         "name": "Range-based consumption estimate"
       },

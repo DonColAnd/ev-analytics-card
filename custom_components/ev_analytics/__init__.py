@@ -21,7 +21,7 @@ from .const import VEHICLE_TYPE, BATTERY_EV, PLUG_IN_HYBRID, HYBRID, HYBRID_FIEL
 from .signal_states import normalize, charging_status, SIGNAL_KEYS
 from .tracker import Tracker, valid, reported_fuel_percent, display_trip_metrics
 from . import cost_ledger
-from .range_learning import RangeLearner, outside_celsius
+from .range_learning import RangeLearner, outside_celsius, prior_consumption_reference
 from .polling import PollingController
 from .polling_policy import POLL_ENABLED, POLL_MODE, POLL_LAYOUT
 from .sync_polling import SyncPollingController
@@ -235,6 +235,8 @@ class Runtime:
             drop=(trip["start_soc"]-trip["end_soc"] if valid(trip.get("start_soc"),0,100)
                   and valid(trip.get("end_soc"),0,100) else None)
             comparison=self.learner.trip_display_estimate(drop,trip.get("km"),trip.get("end"),self.tracker.capacity_kwh,trip.get("record_id")) if self.electric_only else {}
+            if self.electric_only and not valid(trip.get("kwh"), .000001) and not rough:
+                rough=cost_ledger.estimate_model_trip_cost(a,comparison,trip.get("km"),trip.get("price_per_kwh"),trip.get("efficiency"),trip.get("currency"),self.tracker.ledger.get("currency"),trip.get("price_source"))
             trips.append({**trip, **rough, **comparison, **({"allocated_cost":round(a["cost"],2) if a["cost"] is not None else None,
                                       "allocated_cost_per_km":round(a["cost_per_km"],4) if a["cost_per_km"] is not None else None,
                                       "allocated_coverage":round(a["coverage"]*100,1) if a["coverage"] is not None else None,
@@ -253,6 +255,16 @@ class Runtime:
                 and valid(self.tracker.trip_start_soc,0,100) and valid(endpoint,0,100) else None)
             comparison=self.learner.trip_display_estimate(drop,display.get("km"),cutoff,self.tracker.capacity_kwh,self.tracker.last_trip_id if completed else None)
             display.update(comparison)
+            if not valid(display.get("kwh"), .000001) and not cost_ledger.number(display.get("estimated_trip_cost_per_100km")):
+                if completed:
+                    allocation=allocations.get(self.tracker.last_trip_id)
+                    price,eff,currency=self.tracker.last_trip_price,self.tracker.last_trip_efficiency,self.tracker.last_trip_currency
+                else:
+                    allocation=cost_ledger.preview_trip(self.tracker.ledger,self.tracker.trip_start_at,self.tracker.trip_start_soc,endpoint,self.tracker.capacity_kwh,display.get("km"),None)
+                    price,eff,currency=self.data.get(DRIVING_PRICE),self.data.get(CHARGE_EFFICIENCY,90)/100,self.hass.config.currency
+                display.update(cost_ledger.estimate_model_trip_cost(allocation,comparison,display.get("km"),price,eff,currency,self.tracker.ledger.get("currency")))
+        avg=prior_consumption_reference(self.learner.trips,now,self.tracker.capacity_kwh,include_zero=coarse,target_km=100,target_drop=self.learner.minimum_training_drop) if self.electric_only else {}
+        values.update(average_consumption=avg.get("reference_consumption"), average_consumption_km=avg.get("reference_km"), average_consumption_trips=avg.get("reference_trips"))
         values.update(display_trip_metrics(display, self.electric_only))
         # Reuse the ledger tariff priority, without altering persisted records.
         values["charges"] = [{**r, "analytics_cost": cost_ledger.charge_value(r)[0]} for r in values["charges"]]
@@ -291,7 +303,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         StaticPathConfig("/ev_analytics/wallbox-card.js", str(Path(__file__).parent / "wallbox-card.js"), False),
         StaticPathConfig("/ev_analytics/marker-editor.js", str(Path(__file__).parent / "marker-editor.js"), False)
     ])
-    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.26")
+    add_extra_js_url(hass, f"{CARD_URL}?v=0.8.2-alpha.27")
 
     async def mark_charge(call):
         runtimes = hass.data[DOMAIN]

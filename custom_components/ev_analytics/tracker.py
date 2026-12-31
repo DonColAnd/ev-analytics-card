@@ -112,6 +112,10 @@ class Tracker:
                 record["record_id"]=rid
             used.add(rid)
             obj.charge_seq=max(obj.charge_seq,rid)
+        # Rebuild metadata for historical events on upgrade without changing
+        # the recorded SOC, prices, distances or allocation rules.
+        if obj.ledger and any(e["kind"] == "trip" and "mix_rate" not in e.get("result", {}) for e in obj.ledger.get("events", [])):
+            ledger.replay(obj.ledger)
         return obj
 
     def restore_last_valid_trip(self, trips):

@@ -14,39 +14,40 @@ SENSORS = {
     "range": ("Realistic remaining range", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
     "since_charge": ("Distance since last charge", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
     "trip_distance": ("Last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
-    "trip_energy": ("Last trip energy estimate", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
+    "trip_energy": ("Last trip energy estimate", UnitOfEnergy.KILO_WATT_HOUR, None, SensorStateClass.MEASUREMENT),
     "trip_history": ("Trip history", None, None, None),
-    "display_trip_distance": ("Current or last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, None),
-    "display_trip_duration": ("Current or last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, None),
-    "display_trip_consumption": ("Current or last trip displayed consumption estimate", "kWh/100 km", None, None),
-    "display_trip_cost_rate": ("Current or last trip displayed cost per 100 km", None, None, None),
-    "expected_consumption": ("Range-based consumption estimate", "kWh/100 km", None, None),
-    "trip_consumption": ("Last trip consumption estimate", "kWh/100 km", None, None),
-    "trip_cost": ("Last trip replacement cost estimate", None, None, None),
+    "display_trip_distance": ("Current or last trip distance", UnitOfLength.KILOMETERS, SensorDeviceClass.DISTANCE, SensorStateClass.MEASUREMENT),
+    "display_trip_duration": ("Current or last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, SensorStateClass.MEASUREMENT),
+    "display_trip_consumption": ("Current or last trip displayed consumption estimate", "kWh/100 km", None, SensorStateClass.MEASUREMENT),
+    "display_trip_cost_rate": ("Current or last trip displayed cost per 100 km", None, None, SensorStateClass.MEASUREMENT),
+    "average_consumption": ("Recent distance-weighted consumption", "kWh/100 km", None, SensorStateClass.MEASUREMENT),
+    "expected_consumption": ("Range-based consumption estimate", "kWh/100 km", None, SensorStateClass.MEASUREMENT),
+    "trip_consumption": ("Last trip consumption estimate", "kWh/100 km", None, SensorStateClass.MEASUREMENT),
+    "trip_cost": ("Last trip replacement cost estimate", None, None, SensorStateClass.MEASUREMENT),
     "charge_history": ("Charging history", None, None, None),
-    "last_charge_stored": ("Last observed charge battery energy estimate", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
-    "last_charge_grid": ("Last observed charge EVCC grid energy", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, None),
-    "last_charge_evcc_reported_cost": ("Last reported EVCC session cost", None, None, None),
-    "last_charge_evcc_reported_rate": ("Last reported EVCC average price", None, None, None),
-    "last_charge_cost": ("Last observed charge cost estimate", None, None, None),
-    "last_charge_observed_cost": ("Last observed charge EVCC cost", None, None, None),
-    "ledger_battery_kwh": ("Accounted battery energy", "kWh", SensorDeviceClass.ENERGY, None),
-    "ledger_battery_value": ("Estimated battery energy value", None, None, None),
-    "ledger_known_value": ("Known battery energy value", None, None, None),
-    "ledger_price_per_kwh": ("Weighted battery energy price", None, None, None),
-    "ledger_price_coverage": ("Battery price coverage", PERCENTAGE, None, None),
-    "ledger_last_trip_cost": ("Last trip allocated energy cost", None, None, None),
-    "ledger_last_trip_cost_per_km": ("Last trip allocated cost per km", None, None, None),
-    "ledger_last_trip_cost_per_100km": ("Last trip allocated cost per 100 km", None, None, None),
-    "ledger_last_trip_coverage": ("Last trip price coverage", PERCENTAGE, None, None),
-    "ledger_avg_cost_per_km": ("Average allocated cost per km", None, None, None),
-    "ledger_avg_cost_per_100km": ("Average allocated cost per 100 km", None, None, None),
-    "ledger_total_cost": ("Total allocated driving cost", None, None, None),
-    "ledger_costed_distance": ("Fully priced trip distance", "km", SensorDeviceClass.DISTANCE, None),
-    "ledger_total_distance": ("Cost ledger trip distance", "km", SensorDeviceClass.DISTANCE, None),
-    "ledger_trip_coverage": ("Cost ledger distance coverage", PERCENTAGE, None, None),
-    "ledger_last_charge_cost": ("Last charging cost used for allocation", None, None, None),
-    "ledger_unallocated_cost": ("Estimated unallocated battery energy cost", None, None, None),
+    "last_charge_stored": ("Last observed charge battery energy estimate", UnitOfEnergy.KILO_WATT_HOUR, None, SensorStateClass.MEASUREMENT),
+    "last_charge_grid": ("Last observed charge EVCC grid energy", UnitOfEnergy.KILO_WATT_HOUR, None, SensorStateClass.MEASUREMENT),
+    "last_charge_evcc_reported_cost": ("Last reported EVCC session cost", None, None, SensorStateClass.MEASUREMENT),
+    "last_charge_evcc_reported_rate": ("Last reported EVCC average price", None, None, SensorStateClass.MEASUREMENT),
+    "last_charge_cost": ("Last observed charge cost estimate", None, None, SensorStateClass.MEASUREMENT),
+    "last_charge_observed_cost": ("Last observed charge EVCC cost", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_battery_kwh": ("Accounted battery energy", "kWh", SensorDeviceClass.ENERGY_STORAGE, SensorStateClass.MEASUREMENT),
+    "ledger_battery_value": ("Estimated battery energy value", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_known_value": ("Known battery energy value", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_price_per_kwh": ("Weighted battery energy price", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_price_coverage": ("Battery price coverage", PERCENTAGE, None, SensorStateClass.MEASUREMENT),
+    "ledger_last_trip_cost": ("Last trip allocated energy cost", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_last_trip_cost_per_km": ("Last trip allocated cost per km", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_last_trip_cost_per_100km": ("Last trip allocated cost per 100 km", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_last_trip_coverage": ("Last trip price coverage", PERCENTAGE, None, SensorStateClass.MEASUREMENT),
+    "ledger_avg_cost_per_km": ("Average allocated cost per km", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_avg_cost_per_100km": ("Average allocated cost per 100 km", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_total_cost": ("Total allocated driving cost", None, None, SensorStateClass.TOTAL),
+    "ledger_costed_distance": ("Fully priced trip distance", "km", SensorDeviceClass.DISTANCE, SensorStateClass.TOTAL),
+    "ledger_total_distance": ("Cost ledger trip distance", "km", SensorDeviceClass.DISTANCE, SensorStateClass.TOTAL),
+    "ledger_trip_coverage": ("Cost ledger distance coverage", PERCENTAGE, None, SensorStateClass.MEASUREMENT),
+    "ledger_last_charge_cost": ("Last charging cost used for allocation", None, None, SensorStateClass.MEASUREMENT),
+    "ledger_unallocated_cost": ("Estimated unallocated battery energy cost", None, None, SensorStateClass.TOTAL),
     "trip_duration": ("Last trip duration", UnitOfTime.MINUTES, SensorDeviceClass.DURATION, SensorStateClass.MEASUREMENT),
     "driving_energy": ("Estimated driving energy total", UnitOfEnergy.KILO_WATT_HOUR, SensorDeviceClass.ENERGY, SensorStateClass.TOTAL_INCREASING),
 }
@@ -65,7 +66,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
     values = dict(SENSORS)
     if not runtime.electric_only:
         for key in list(values):
-            if key.startswith("ledger_") or key in ("range","expected_consumption","driving_energy","trip_energy","trip_consumption","trip_cost","display_trip_consumption","display_trip_cost_rate"):
+            if key.startswith("ledger_") or key in ("range","expected_consumption","average_consumption","driving_energy","trip_energy","trip_consumption","trip_cost","display_trip_consumption","display_trip_cost_rate"):
                 values.pop(key)
             elif runtime.vehicle_type == HYBRID and (key.startswith("last_charge_") or key in ("since_charge","charge_history")):
                 values.pop(key)
@@ -163,12 +164,18 @@ class EVSensor(SensorEntity):
                       "charge_reference_source", "charge_reference_at"):
                 attrs[k] = v.get(k)
             attrs["battery_capacity_kwh"] = self.runtime.tracker.capacity_kwh
+        if self.key == "average_consumption":
+            attrs["reference_km"] = v.get("average_consumption_km")
+            attrs["reference_trips"] = v.get("average_consumption_trips")
         if self.key.startswith("display_trip_"):
             display = v.get("display_trip") or {}
             attrs["trip_phase"] = display.get("phase")
             if self.key in ("display_trip_consumption", "display_trip_cost_rate"):
                 attrs["model_estimate"] = display.get("estimated_consumption") is not None
                 attrs["low_soc_resolution"] = display.get("low_soc_resolution")
+                if self.key == "display_trip_cost_rate":
+                    attrs["cost_basis"] = display.get("estimated_trip_cost_basis")
+                    attrs["price_coverage"] = display.get("estimated_trip_price_coverage")
         if self.key == "trip_history":
             attrs["trips"] = v.get("trips", [])
             attrs["display_trip"] = v.get("display_trip")

@@ -57,7 +57,7 @@ const DE={
  "No charging events in this period.":"Keine Ladevorgänge in diesem Zeitraum erfasst.",
  "Charging history is not available for a hybrid without a plug.":"Dieses Fahrzeug hat keinen Ladeanschluss und daher keinen Ladeverlauf.",
  "Last trip":"Letzte Fahrt","Last charge":"Letzte Ladung","Charge log":"Ladeverlauf","Trip log":"Fahrtenbuch","Newest first":"Neueste zuerst",
- "with calculated or estimated costs":"mit berechneten oder geschätzten Kosten","Estimated average cost":"Geschätzte Durchschnittskosten","Estimated driving cost":"Geschätzte Fahrtkosten","Estimated cost per 100 km":"Geschätzte Kosten pro 100 km","Estimated cost":"Geschätzte Kosten","Manual trip price":"Eingetragener Fahrtpreis","Replacement tariff":"Hinterlegter Tarif","Partial battery mix":"Teilweise bekannter Akkumix","Estimated and fully allocated trips are shown separately in the ledger. Approximate totals include priced and estimated trips only.":"Geschätzte und zugeordnete Fahrten bleiben im Kostenbuch getrennt. Näherungswerte berücksichtigen nur bepreiste oder geschätzte Fahrten.","Not priced":"Nicht bepreist","Duration":"Dauer","Outdoor temperature":"Außentemperatur","Battery energy":"Akkuenergie","Battery level":"Akkustand","Allocated cost per 100 km":"Zugerechnete Kosten pro 100 km",
+ "with calculated or estimated costs":"mit berechneten oder geschätzten Kosten","Estimated average cost":"Geschätzte Durchschnittskosten","Estimated driving cost":"Geschätzte Fahrtkosten","Estimated cost per 100 km":"Geschätzte Kosten pro 100 km","Estimated cost":"Geschätzte Kosten","Manual trip price":"Eingetragener Fahrtpreis","Replacement tariff":"Hinterlegter Tarif","Partial battery mix":"Teilweise bekannter Akkumix","Modelled battery mix":"Akkumix mit modelliertem Verbrauch","Recent average consumption":"Ø Verbrauch (letzte Fahrten)","Estimated and fully allocated trips are shown separately in the ledger. Approximate totals include priced and estimated trips only.":"Geschätzte und zugeordnete Fahrten bleiben im Kostenbuch getrennt. Näherungswerte berücksichtigen nur bepreiste oder geschätzte Fahrten.","Not priced":"Nicht bepreist","Duration":"Dauer","Outdoor temperature":"Außentemperatur","Battery energy":"Akkuenergie","Battery level":"Akkustand","Allocated cost per 100 km":"Zugerechnete Kosten pro 100 km",
  "Cost from the energy mix at the time of the trip.":"Kosten aus dem Energiemix zum Fahrtzeitpunkt.",
  "A reliable cost is missing for at least part of this trip.":"Für mindestens einen Teil dieser Fahrt fehlt ein belastbarer Preis.",
  "Replacement cost estimate":"Geschätzte Wiederbeschaffungskosten","Battery and driving totals":"Akku- und Fahrtsummen",
@@ -186,6 +186,7 @@ export function studioDetails(owner,d,onCharging=null){
   const a=mk("div");a.append(mk("h3",undefined,t("Range forecast")));
   const metrics=[["Range at 100%",format(nz(attrs.full_range),"km")]];
   if(ids.expected_consumption)metrics.push(["Predicted use",values[ids.expected_consumption]??"—"]);
+  if(ids.average_consumption)metrics.push(["Recent average consumption",values[ids.average_consumption]??"—"]);
   a.append(grid(metrics));
   if(["learning_provisional","coarse_aggregate"].includes(attrs.range_basis))a.append(hint("Provisional range"));
   if(!hide){
@@ -250,7 +251,7 @@ export function studioDetails(owner,d,onCharging=null){
    const actual=nz(d.cost_per_100km),rough=nz(d.estimated_trip_cost_per_100km);
    const rawCost=actual??rough,currency=(actual!==null?d.currency:d.estimated_trip_currency)??current.currency;
    if(rawCost!==null){
-     values.push(["Raw cost per 100 km",money(rawCost,currency)]);
+     values.push([model!==null&&raw===null?"Modeled cost per 100 km":"Raw cost per 100 km",(model!==null&&raw===null?"≈ ":"")+money(rawCost,currency)]);
      if(model!==null&&positive(raw)){
        values.push(["Modeled cost per 100 km","≈ "+money(rawCost*model/raw,currency)]);
        if(positive(nz(d.km)))values.push(["Modeled total cost","≈ "+money(rawCost*model/raw*d.km/100,currency)]);
@@ -259,7 +260,7 @@ export function studioDetails(owner,d,onCharging=null){
        if(total!==null)values.push(["Total trip cost",(actual===null?"≈ ":"")+money(total,currency)]);
      }
    }
-   if(actual===null&&rough!==null)box.append(hint(t(d.estimated_trip_cost_basis==="manual_tariff"?"Manual trip price":d.estimated_trip_cost_basis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(d.estimated_trip_cost_basis==="partial_mix"&&nz(d.estimated_trip_price_coverage)!==null?" ("+percent(nz(d.estimated_trip_price_coverage))+")":"")));
+   if(actual===null&&rough!==null)box.append(hint(t(d.estimated_trip_cost_basis==="manual_tariff"?"Manual trip price":d.estimated_trip_cost_basis==="partial_mix"?"Partial battery mix":d.estimated_trip_cost_basis==="modelled_mix"?"Modelled battery mix":"Replacement tariff")+(d.estimated_trip_cost_basis==="partial_mix"&&nz(d.estimated_trip_price_coverage)!==null?" ("+percent(nz(d.estimated_trip_price_coverage))+")":"")));
    if(d.low_soc_resolution===true)box.append(hint("Consumption is uncertain due to SOC resolution."));
   }
   box.append(grid(values));return box;
@@ -283,7 +284,7 @@ export function studioDetails(owner,d,onCharging=null){
    }
    if(r.referenceConsumption!==null&&positive(r.referenceKm))metrics.push(["Previous driving average",format(r.referenceConsumption,"kWh/100 km",1)+" · "+format(r.referenceKm,"km",0)]);
    b.append(grid(metrics));
-   if(rough!==null)b.append(hint(t(r.estimatedBasis==="manual_tariff"?"Manual trip price":r.estimatedBasis==="partial_mix"?"Partial battery mix":"Replacement tariff")+(r.estimatedBasis==="partial_mix"&&r.estimatedCoverage!==null?" ("+percent(r.estimatedCoverage)+")":"")));
+   if(rough!==null)b.append(hint(t(r.estimatedBasis==="manual_tariff"?"Manual trip price":r.estimatedBasis==="partial_mix"?"Partial battery mix":r.estimatedBasis==="modelled_mix"?"Modelled battery mix":"Replacement tariff")+(r.estimatedBasis==="partial_mix"&&r.estimatedCoverage!==null?" ("+percent(r.estimatedCoverage)+")":"")));
    if(r.referenceConsumption!==null&&positive(r.referenceKm))b.append(hint("Reference is based on earlier completed trips, not a measurement of this trip."));
    if(r.lowResolution===true||(r.lowResolution===null&&start!==null&&end!==null&&Number.isInteger(start)&&Number.isInteger(end)&&start-end>=0&&start-end<=2))b.append(hint("Consumption is uncertain due to SOC resolution."));
    b.append(hint(full?"Cost from the energy mix at the time of the trip.":"A reliable cost is missing for at least part of this trip."));
@@ -368,7 +369,7 @@ export function studioDetails(owner,d,onCharging=null){
   const display=tripState&&!["unknown","unavailable"].includes(tripState.state)?tripState.attributes?.display_trip:null;
   const next={id:group.id,name:group.name,type:group.vehicleType??"bev",hide:!!c.hide_range_explanation,ids,values,attrs,trips,charges,display,currency:h?.config?.currency||"EUR"};
   const a={full_range:attrs.full_range,range_basis:attrs.range_basis,learned_ranges:attrs.learned_ranges,comparable_temperature_samples:attrs.comparable_temperature_samples,outside_temperature_c:attrs.outside_temperature_c,charge_reference_source:attrs.charge_reference_source};
-  const shown=Object.fromEntries(["driving_energy","ledger_price_per_kwh","ledger_battery_value","ledger_price_coverage","ledger_total_cost","expected_consumption","electric_range","fuel_range","fuel_level","fuel_consumption"].map(k=>[k,values[ids[k]]]));
+  const shown=Object.fromEntries(["driving_energy","ledger_price_per_kwh","ledger_battery_value","ledger_price_coverage","ledger_total_cost","expected_consumption","average_consumption","electric_range","fuel_range","fuel_level","fuel_consumption"].map(k=>[k,values[ids[k]]]));
   const key=JSON.stringify([next.id,next.name,next.type,next.hide,trips,charges,display,next.currency,a,shown,Math.floor(Date.now()/86400000)]);
   if(currentKey!==key){
     const keep=owner.shadowRoot?.activeElement,selection=keep?.getAttribute("aria-label");

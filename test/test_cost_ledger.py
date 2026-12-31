@@ -81,6 +81,45 @@ class CostLedgerTests(unittest.TestCase):
         self.assertEqual(l.estimate_trip_cost(None,None,10,.36,.9,"EUR","EUR"),{})
         self.assertEqual(l.estimate_trip_cost(None,2,10,0,.9,"EUR","EUR")["estimated_trip_cost"],0)
 
+    def test_coarse_zero_drop_model_cost_uses_historical_mix_without_posting(self):
+        ledger=l.new_ledger(0,55,100,"EUR")
+        l.post_charge(ledger,charge(1,1,55,100,None,"evcc",18),100)
+        preview=l.preview_trip(ledger,2,100,100,100,2,None)
+        model={"estimated_consumption":22.58,"estimated_energy":.452}
+        estimated=l.estimate_model_trip_cost(preview,model,2,None,.9,"EUR","EUR")
+        self.assertEqual(estimated["estimated_trip_cost_per_100km"],9.03)
+        self.assertEqual(estimated["estimated_trip_cost"],.18)
+        self.assertEqual(estimated["estimated_trip_price_coverage"],45)
+        self.assertEqual(estimated["estimated_trip_cost_basis"],"partial_mix")
+        self.assertEqual(len(ledger["events"]),1)
+        l.post_trip(ledger,2,2,100,100,100,2,None)
+        self.assertEqual(l.estimate_model_trip_cost(l.trip_results(ledger)[2],model,2,None,.9,"EUR","EUR"),estimated)
+        self.assertIsNone(l.summary(ledger)["ledger_last_trip_cost"])
+        self.assertEqual(l.summary(ledger)["ledger_costed_distance"],0)
+        l.post_trip(ledger,3,3,100,50,100,100,50)
+        l.post_charge(ledger,charge(4,4,50,100,.9),100)
+        self.assertEqual(l.estimate_model_trip_cost(l.trip_results(ledger)[2],model,2,None,.9,"EUR","EUR"),estimated)
+        # Legacy events gain metadata on restart, without changing allocations.
+        expected=l.summary(ledger)
+        for e in ledger["events"]:
+            if e["kind"]=="trip":
+                e["result"].pop("mix_rate");e["result"].pop("mix_coverage")
+        t=Tracker.from_store({"ledger":ledger},304,100)
+        self.assertEqual(l.summary(t.ledger),expected)
+        self.assertEqual(l.estimate_model_trip_cost(l.trip_results(t.ledger)[2],model,2,None,.9,"EUR","EUR"),estimated)
+
+    def test_model_cost_requires_price_and_preserves_known_full_mix(self):
+        model={"estimated_consumption":20}
+        self.assertEqual(l.estimate_model_trip_cost(None,model,2,None,.9,"EUR","EUR"),{})
+        self.assertEqual(l.estimate_model_trip_cost(None,{},2,.36,.9,"EUR","EUR"),{})
+        self.assertEqual(l.estimate_model_trip_cost(None,model,2,.36,.9,"EUR","EUR")["estimated_trip_cost_per_100km"],8)
+        ledger=l.new_ledger(0,100,100,"EUR",.3)
+        p=l.preview_trip(ledger,1,100,100,100,2,None)
+        r=l.estimate_model_trip_cost(p,model,2,.9,.9,"EUR","EUR")
+        self.assertEqual(r["estimated_trip_cost_per_100km"],6)
+        self.assertEqual(r["estimated_trip_cost_basis"],"modelled_mix")
+        self.assertIsNone(l.preview_trip(ledger,1,100,None,100,2,None))
+
     def test_manual_correction_replays_only_intentional_history(self):
         ledger=l.new_ledger(0,0,100,"EUR")
         r=charge(1,1,0,100,None)
